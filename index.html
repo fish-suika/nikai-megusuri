@@ -34,8 +34,13 @@ body{display:flex;align-items:center;justify-content:center}
 
 /* 結果の大きな文字 */
 #res{position:absolute;left:0;right:0;top:76cqw;text-align:center;opacity:0;pointer-events:none}
-#res.on{animation:resin .35s cubic-bezier(.3,1.6,.5,1) forwards}
-@keyframes resin{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}
+/* 成功：ぽんと大きく弾んで落ち着く／失敗：上からぺちっと落ちて、ぷるっと震える */
+#res.win.on{animation:pop .55s cubic-bezier(.25,1.4,.45,1) forwards}
+@keyframes pop{0%{opacity:0;transform:scale(.2) rotate(-7deg)}50%{opacity:1;transform:scale(1.28) rotate(3deg)}72%{transform:scale(.93) rotate(-1.5deg)}88%{transform:scale(1.04) rotate(.5deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
+#res.lose.on{animation:plop .5s ease-out forwards}
+@keyframes plop{0%{opacity:0;transform:translateY(-4cqw) scale(1.35)}28%{opacity:1;transform:translateY(1.2cqw) scale(.94)}46%{transform:translateX(-1.4cqw)}62%{transform:translateX(1.4cqw)}78%{transform:translateX(-.7cqw)}100%{opacity:1;transform:none}}
+#res.win.on .sub{animation:subin .4s .22s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes subin{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
 #res .big{display:block;font-weight:900;font-size:17cqw;line-height:1.1;color:#fff;white-space:nowrap;
   -webkit-text-stroke:2cqw #7a1f1a;paint-order:stroke fill;text-shadow:0 1.4cqw 0 #7a1f1a}
 #res .sub{display:inline-block;margin-top:1.6cqw;font-weight:900;font-size:6cqw;white-space:nowrap;color:#fff;
@@ -55,6 +60,13 @@ body{display:flex;align-items:center;justify-content:center}
 #over .on2{font-size:6cqw;font-weight:900;color:#2b2b3a;white-space:nowrap}
 #over .os{margin-top:2.4cqw;font-size:4.2cqw;font-weight:bold;color:#5a6a8a}
 #over.clear{background:#fff7c8}
+#over .chips{display:grid;grid-template-columns:repeat(5,1fr);gap:1.2cqw;margin-top:3cqw}
+#over .chip{border-radius:1.6cqw;padding:1cqw 0 1.2cqw;background:#e6eaf3;color:#a6b0c6;line-height:1.15;white-space:nowrap;overflow:hidden}
+#over .chip i{display:block;font-style:normal;font-size:2.2cqw;font-weight:bold}
+#over .chip b{display:block;font-size:3cqw;font-weight:900}
+#over .chip.on{background:#fff;color:#2b2b3a;box-shadow:inset 0 0 0 .35cqw #c9d2e6}
+#over .chip.ok{background:#ffe9a6;color:#7a4a10;box-shadow:inset 0 0 0 .35cqw #e0a63a}
+#over .chip.cur{box-shadow:inset 0 0 0 .6cqw #c8321f}
 
 /* タイトル（上に題字、下に「はじめる」。真ん中は風にゆれる旗と下の人を見せる） */
 #title{position:absolute;inset:0;z-index:20}
@@ -81,7 +93,7 @@ body{display:flex;align-items:center;justify-content:center}
   <div id="lvl"><b id="lvH">6m</b><span id="lvN">二階の窓</span><i id="lvS">1 / 10</i></div>
   <div id="rem"></div>
   <div id="res"><span class="big" id="resBig"></span><span class="sub" id="resSub"></span></div>
-  <div id="over"><div class="oh" id="ovH"></div><div class="ob" id="ovB"></div><div class="on2" id="ovN"></div><div class="os" id="ovS"></div></div>
+  <div id="over"><div class="oh" id="ovH"></div><div class="ob" id="ovB"></div><div class="on2" id="ovN"></div><div class="os" id="ovS"></div><div class="chips" id="ovC"></div></div>
   <div id="again"><span>もう一回</span></div>
   <div id="title">
     <div class="tt">
@@ -107,7 +119,7 @@ const CFG = {
   dragGain: 1,           // 指の移動量に対する目薬の移動の倍率（1 = 指と同じだけ動く）
   keySpeed: 40,          // ←→ を押している間の目薬の速さ（単位/秒）
   retryWait: 0.5,        // 結果が出てから、タップを受け付けるまで（秒。誤タップ防止）
-  reactSuccess: 1.3,     // 成功の反応を見せてから、次の段階へ進むまで（秒。0.5 秒後からタップで早送り）
+  reactSuccessBase: 1.15, reactSuccessGain: 0.65, reactSuccessMax: 2.0,   // 成功の反応の長さ = base + gain × 反応の大きさ（秒。高くても max 以内。0.5 秒後からタップで早送り）
   reactFail: 1.4,        // 失敗の反応を見せてから、結果の画面へ進むまで（秒）
   startStage: 0,         // 最初の段階（0 = 二階）。URL の ?stage=7 で上書き（テストプレイ用。画面には出さない）
 
@@ -120,13 +132,17 @@ const CFG = {
   // ---- 下の人のふらつき（sin 波の組み合わせ。振れ幅と速さは段階ごと）----
   faceBase: 58,          // ふらつきの中心（目の中心の横位置）
   swayP1: 0.7, swayP2: 2.2,
+  // 下の人は「オーライ、オーライ」と自分から目薬の真下に入ろうとして、行き過ぎたり戻ったりしている（フライを取る外野手のような動き）。
+  // 動きの計算（上の sin 波）はそのまま。見た目だけで理由が分かるようにする：上を見たまま小刻みに足を運び、向きを変えるときは踏ん張り、ときどき「オーライ」
+  stride: 2.4,           // 1 歩の長さ（世界の単位）。動いた距離に合わせて足が出る
+  stepV: 3,              // この速さ（単位/秒）以上で、足を目いっぱい上げる
+  stepAmp: 3.2,          // 足を上げる高さ
+  braceV: 1.6,           // この速さより遅いとき（向きを変える一瞬）は、足を広げて踏ん張る
+  oraiFirst: 1.0, oraiEvery: 5.2, oraiShow: 1.3,   // 狙う画面が始まってから 1 秒後に「オーライ」。以後 5.2 秒ごとに 1.3 秒だけ（控えめ）
 
   // ---- 顔の部位（目の中心からの横の距離。左がおでこ、右がほお）----
   eyeHalf: 6,            // 目の半分の幅。段階が上がっても変えない
   faceParts: null,       // 下で組み立てる
-
-  // ---- まばたき ----
-  blinkSeed: 20261201,   // まばたきの間隔の乱数のシード（段階ごとにずらす）
 
   // ---- カメラ（高い段階：落ちる間のカメラと、顔のアップ）----
   camA: 0.35,            // 落ち始め（滴を追って下へ）の割合。ここから先は下の人の場面が下から上がってくる
@@ -137,24 +153,40 @@ const CFG = {
   // ---- 段階（二階から月まで）----
   // fallT：落ちる時間（秒。高いほど少し長く）／windAmp：風の強さ（旗の目盛り）／windDrift：最大の風で落ちる間に流れる量
   // swayA1・A2：ふらつきの振れ幅、swayW1・W2：その速さ（rad/秒）
-  // blink：まばたき { gMin, gMax：閉じ終わりから次に閉じるまでの間隔（秒）, warn：予兆の長さ, close：閉じている長さ }
   levels: [
-    { id: 'nikai',  name: '二階の窓',           height: '6m',     meters: 6,         view: 'cross', floors: 2, dropY0: 70, fallT: 1.10, windAmp: 0.60, windDrift: 3.3,  swayA1: 3.4,  swayA2: 1.4, swayW1: 1.35, swayW2: 2.10, blink: null },
-    { id: 'sankai', name: '三階の窓',           height: '9m',     meters: 9,         view: 'cross', floors: 3, dropY0: 56, fallT: 1.30, windAmp: 0.65, windDrift: 4.2,  swayA1: 3.6,  swayA2: 1.5, swayW1: 1.30, swayW2: 2.00, blink: null },
-    { id: 'oku5',   name: '5階建ての屋上',      height: '15m',    meters: 15,        view: 'tall',  dropY0: 70, fallT: 1.55, windAmp: 0.70, windDrift: 6.5,  swayA1: 5.0,  swayA2: 1.9, swayW1: 1.20, swayW2: 1.90, blink: { gMin: 5.0, gMax: 9.0, warn: 0.9, close: 0.45 } },
-    { id: 'bldg10', name: '10階のビル',         height: '30m',    meters: 30,        view: 'tall',  dropY0: 70, fallT: 1.85, windAmp: 0.75, windDrift: 9,    swayA1: 6.0,  swayA2: 2.2, swayW1: 1.10, swayW2: 1.80, blink: { gMin: 4.6, gMax: 8.0, warn: 0.9, close: 0.45 } },
-    { id: 'condo',  name: '高層マンションの屋上', height: '100m',   meters: 100,       view: 'tall',  dropY0: 70, fallT: 2.15, windAmp: 0.80, windDrift: 12,   swayA1: 7.0,  swayA2: 2.5, swayW1: 1.00, swayW2: 1.70, blink: { gMin: 4.8, gMax: 8.0, warn: 0.9, close: 0.45 } },
-    { id: 'tower',  name: '電波塔のてっぺん',   height: '300m',   meters: 300,       view: 'tall',  dropY0: 70, fallT: 2.45, windAmp: 0.85, windDrift: 15,   swayA1: 7.8,  swayA2: 2.7, swayW1: 0.95, swayW2: 1.60, blink: { gMin: 5.0, gMax: 8.0, warn: 0.9, close: 0.45 } },
-    { id: 'balloon', name: '熱気球',            height: '1,000m', meters: 1000,      view: 'tall',  dropY0: 70, fallT: 2.75, windAmp: 0.90, windDrift: 18,   swayA1: 8.4,  swayA2: 2.9, swayW1: 0.90, swayW2: 1.50, blink: { gMin: 5.2, gMax: 8.5, warn: 0.9, close: 0.45 } },
-    { id: 'jet',    name: '旅客機の窓',         height: '10,000m', meters: 10000,    view: 'tall',  dropY0: 70, fallT: 3.05, windAmp: 0.94, windDrift: 21,   swayA1: 9.0,  swayA2: 3.1, swayW1: 0.85, swayW2: 1.45, blink: { gMin: 5.6, gMax: 9.0, warn: 0.9, close: 0.45 } },
-    { id: 'iss',    name: '宇宙ステーション',   height: '400km',  meters: 400000,    view: 'tall',  dropY0: 70, fallT: 3.30, windAmp: 0.97, windDrift: 23.5, swayA1: 9.5,  swayA2: 3.3, swayW1: 0.82, swayW2: 1.40, blink: { gMin: 5.9, gMax: 9.5, warn: 0.9, close: 0.45 } },
-    { id: 'moon',   name: '月',                 height: '38万km', meters: 380000000, view: 'tall',  dropY0: 70, fallT: 3.60, windAmp: 1.00, windDrift: 26,   swayA1: 10.0, swayA2: 3.5, swayW1: 0.80, swayW2: 1.35, blink: { gMin: 6.2, gMax: 10.0, warn: 0.9, close: 0.45 } },
+    { id: 'nikai',  name: '二階の窓',           height: '6m',     meters: 6,         view: 'cross', floors: 2, dropY0: 70, fallT: 1.10, windAmp: 0.60, windDrift: 3.3,  swayA1: 3.4,  swayA2: 1.4, swayW1: 1.35, swayW2: 2.10 },
+    { id: 'sankai', name: '三階の窓',           height: '9m',     meters: 9,         view: 'cross', floors: 3, dropY0: 56, fallT: 1.30, windAmp: 0.65, windDrift: 4.2,  swayA1: 3.6,  swayA2: 1.5, swayW1: 1.30, swayW2: 2.00 },
+    { id: 'oku5',   name: '5階建ての屋上',      height: '15m',    meters: 15,        view: 'tall',  dropY0: 70, fallT: 1.55, windAmp: 0.70, windDrift: 6.5,  swayA1: 5.0,  swayA2: 1.9, swayW1: 1.20, swayW2: 1.90 },
+    { id: 'bldg10', name: '10階のビル',         height: '30m',    meters: 30,        view: 'tall',  dropY0: 70, fallT: 1.85, windAmp: 0.75, windDrift: 9,    swayA1: 6.0,  swayA2: 2.2, swayW1: 1.10, swayW2: 1.80 },
+    { id: 'condo',  name: '高層マンションの屋上', height: '100m',   meters: 100,       view: 'tall',  dropY0: 70, fallT: 2.15, windAmp: 0.80, windDrift: 12,   swayA1: 7.0,  swayA2: 2.5, swayW1: 1.00, swayW2: 1.70 },
+    { id: 'tower',  name: '電波塔のてっぺん',   height: '300m',   meters: 300,       view: 'tall',  dropY0: 70, fallT: 2.45, windAmp: 0.85, windDrift: 15,   swayA1: 7.8,  swayA2: 2.7, swayW1: 0.95, swayW2: 1.60 },
+    { id: 'balloon', name: '熱気球',            height: '1,000m', meters: 1000,      view: 'tall',  dropY0: 70, fallT: 2.75, windAmp: 0.90, windDrift: 18,   swayA1: 8.4,  swayA2: 2.9, swayW1: 0.90, swayW2: 1.50 },
+    { id: 'jet',    name: '旅客機の窓',         height: '10,000m', meters: 10000,    view: 'tall',  dropY0: 70, fallT: 3.05, windAmp: 0.94, windDrift: 21,   swayA1: 9.0,  swayA2: 3.1, swayW1: 0.85, swayW2: 1.45 },
+    { id: 'iss',    name: '宇宙ステーション',   height: '400km',  meters: 400000,    view: 'tall',  heat: true, dropY0: 70, fallT: 3.30, windAmp: 0.97, windDrift: 23.5, swayA1: 9.5,  swayA2: 3.3, swayW1: 0.82, swayW2: 1.40 },
+    { id: 'moon',   name: '月',                 height: '38万km', meters: 380000000, view: 'tall',  heat: true, dropY0: 70, fallT: 3.60, windAmp: 1.00, windDrift: 26,   swayA1: 10.0, swayA2: 3.5, swayW1: 0.80, swayW2: 1.35 },
+  ],
+
+  // ---- 成功の反応（「しみる」。高いほど大げさ。痛そうな見た目にはしない）----
+  reactAmp:  [0.10, 0.20, 0.35, 0.45, 0.55, 0.68, 0.78, 0.88, 0.95, 1.00],   // 反応の大きさ（段階ごと。大きくなる一方）
+  reactTier: [0, 0, 1, 1, 1, 2, 2, 2, 3, 3],   // 0 = 目をぎゅっと閉じる／1 = のけぞる・足踏み／2 = 飛び上がる・回る・星と湯気／3 = 最大級
+  reactSpin: [0, 0, 0, 0, 0, 1, 1, 1, 2, 3],   // 回る回数
+  reactHopMax: 17,       // 飛び上がる高さの上限（世界の単位）
+  successMsgs: [         // 成功の文字 [大きな文字, 小さな文字]（反応の段 0〜3）
+    ['入った！', 'しみる〜'], ['入った！', 'しみる〜〜！'], ['入った！！', 'しみる〜〜〜！'], ['入ったー！！', 'しみすぎ〜〜！！'],
+  ],
+
+  // ---- 宇宙の見た目：落ちる割合 [heatFrom, heatTo] の間、滴が大気圏で赤く光って尾を引く（heat の段階だけ）----
+  heatFrom: 0.12, heatTo: 0.72,
+
+  // ---- 音（WebAudio で合成）----
+  audio: { master: 0.5, peak: 0.35 },   // 全体の音量と、1 つの音の最大の大きさ（さらにコンプレッサーで割れを防ぐ）
+  successNotes: [        // 成功の音（反応の段ごと。高いほど音数が増えて派手に）
+    [660, 880], [523, 659, 784], [523, 659, 784, 1047, 1319], [392, 523, 659, 784, 1047, 1319, 1568],
   ],
 
   // ---- 結果の表示 [大きな文字, 小さな文字] ----
   msgs: {
     eye:      ['入った！', 'しみる〜'],
-    lid:      ['まぶた', 'ぱちっ'],
     forehead: ['おでこ', 'ぺちっ'],
     nose:     ['鼻', 'はっくしょん'],
     cheek:    ['ほお', 'ぺたっ'],
@@ -184,58 +216,29 @@ function windAt(t, lv) {
 function faceXAt(t, lv) {
   return CFG.faceBase + lv.swayA1 * Math.sin(lv.swayW1 * t + CFG.swayP1) + lv.swayA2 * Math.sin(lv.swayW2 * t + CFG.swayP2);
 }
+// 目の中心の横の速さ（単位/秒）。足取りの見た目に使う
+function faceVelAt(t, lv) {
+  return lv.swayA1 * lv.swayW1 * Math.cos(lv.swayW1 * t + CFG.swayP1) + lv.swayA2 * lv.swayW2 * Math.cos(lv.swayW2 * t + CFG.swayP2);
+}
+// 向きを変える一瞬（ほぼ止まる）の踏ん張り 0〜1
+function braceAt(t, lv) { return clamp(1 - Math.abs(faceVelAt(t, lv)) / CFG.braceV, 0, 1); }
+// 足取り：動いた距離に合わせて、左右の足が交互に上がる（速いほど高く・細かく）。止まれば足は地面につく
+function stepOf(t, lv) {
+  const v = faceVelAt(t, lv), mv = clamp(Math.abs(v) / CFG.stepV, 0, 1), s = Math.sin(Math.PI * faceXAt(t, lv) / CFG.stride);
+  return { v, mv, l: Math.max(0, s) * CFG.stepAmp * mv, r: Math.max(0, -s) * CFG.stepAmp * mv, brace: braceAt(t, lv) };
+}
+// 「オーライ」の吹き出し 0〜1（狙う画面が始まってからの秒数 ts で、ときどき出る）
+function oraiAt(ts) {
+  const k = ts - CFG.oraiFirst;
+  if (k < 0) return 0;
+  const ph = k % CFG.oraiEvery;
+  if (ph >= CFG.oraiShow) return 0;
+  return Math.min(1, ph / 0.15, (CFG.oraiShow - ph) / 0.25);
+}
 // 目の中心からの横の距離 → 当たった場所（顔の外は地面）
 function partAt(rel) {
   for (const p of CFG.faceParts) if (rel >= p.from && rel < p.to) return p.id;
   return 'ground';
-}
-
-// ---- まばたき（段階が始まってからの時刻 ts で決まる。乱数は段階ごとのシード付きで、毎回同じ）----
-function mulberry32(a) {
-  return function () {
-    a |= 0; a = a + 0x6D2B79F5 | 0;
-    let t = Math.imul(a ^ a >>> 15, 1 | a);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-const _blinkCache = {};
-// まばたきの予定表 [{ w：予兆の始まり, c：閉じる, o：開く }]。upto 秒まで作る
-function blinkSchedule(idx, upto) {
-  const lv = CFG.levels[idx], b = lv.blink;
-  if (!b) return [];
-  let c = _blinkCache[idx];
-  if (!c) c = _blinkCache[idx] = { list: [], rnd: mulberry32(CFG.blinkSeed + idx * 7919) };
-  const L = c.list;
-  while (!L.length || L[L.length - 1].o < upto) {
-    const cl = (L.length ? L[L.length - 1].o : 0) + b.gMin + c.rnd() * (b.gMax - b.gMin);
-    L.push({ w: cl - b.warn, c: cl, o: cl + b.close });
-  }
-  return L;
-}
-// ts のまばたきの様子：'open'（開いている）/ 'warn'（予兆。目がしょぼしょぼ）/ 'closed'（閉じている）
-function blinkState(ts, idx) {
-  if (!CFG.levels[idx].blink || ts < 0) return 'open';
-  const L = blinkSchedule(idx, ts + 30);
-  let lo = 0, hi = L.length - 1;
-  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (L[m].w <= ts) lo = m; else hi = m - 1; }
-  const e = L[lo];
-  if (ts >= e.c && ts < e.o) return 'closed';
-  if (ts >= e.w && ts < e.c) return 'warn';
-  return 'open';
-}
-// まぶたの閉じ具合 0（全開）〜 1（閉じている）。予兆の間は半分くらい閉じてしょぼしょぼ。絵のための値
-function lidAt(ts, idx) {
-  const b = CFG.levels[idx].blink;
-  if (!b || ts < 0) return 0;
-  const L = blinkSchedule(idx, ts + 30);
-  let lo = 0, hi = L.length - 1;
-  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (L[m].w <= ts) lo = m; else hi = m - 1; }
-  const e = L[lo];
-  if (ts >= e.c && ts < e.o) return 1;
-  if (ts >= e.w && ts < e.c) { const k = (ts - e.w) / b.warn; return 0.2 + 0.25 * Math.min(1, k * 2) + 0.12 * Math.sin(ts * 18) * Math.min(1, k * 3); }
-  if (ts >= e.o && ts < e.o + 0.12) return 1 - (ts - e.o) / 0.12;
-  return 0;
 }
 
 // ---- 滴 ----
@@ -280,6 +283,49 @@ function fmtDist(m) {
   return Math.round(km).toLocaleString('en-US') + 'km';
 }
 
+// ---- 反応・音・見た目 ----
+// 成功の反応の長さ（秒）。高い段階ほど少し長いが、最大でも reactSuccessMax 以内
+function reactSecs(kind, stage) {
+  return kind === 'success' ? Math.min(CFG.reactSuccessMax, CFG.reactSuccessBase + CFG.reactSuccessGain * CFG.reactAmp[stage]) : CFG.reactFail;
+}
+// 成功の反応の中身（段階が上がるほど大きくなる）
+function reactionFor(stage) {
+  const amp = CFG.reactAmp[stage], tier = CFG.reactTier[stage];
+  return { amp, tier, hop: 2 + amp * (CFG.reactHopMax - 2), spin: CFG.reactSpin[stage], stars: Math.round(amp * 18), steam: tier >= 2, secs: reactSecs('success', stage), msg: CFG.successMsgs[tier] };
+}
+// 滴が大気圏で光る強さ 0〜1（heat の段階だけ。落ちる割合 p の途中でいちばん強い）
+function heatAt(p, lv) {
+  if (!lv.heat || p <= CFG.heatFrom || p >= CFG.heatTo) return 0;
+  return Math.sin(Math.PI * (p - CFG.heatFrom) / (CFG.heatTo - CFG.heatFrom));
+}
+// 結果 → 鳴らす音の名前（地面はあとで着いたときに鳴らす）
+const SOUND_OF = { eye: 'success', forehead: 'pechi', nose: 'sneeze', cheek: 'peta', ground: 'potata' };
+
+// ---- 記録（到達した段階。localStorage が使えない環境でも落ちない）----
+const Rec = {
+  KEY: 'nikai-megusuri-rec-v1',
+  store() { try { return (typeof window !== 'undefined' && window.localStorage) || null; } catch (_) { return null; } },
+  // { seenMax：いままでに着いた最も高い段階（0 始まり。なければ −1）, best：入れた段階の数の最高 }
+  load(st) {
+    const d = { seenMax: -1, best: 0 };
+    try {
+      const s = st === undefined ? this.store() : st;
+      const o = s ? JSON.parse(s.getItem(this.KEY)) : null;
+      if (o && Number.isInteger(o.seenMax)) d.seenMax = clamp(o.seenMax, -1, LAST);
+      if (o && Number.isInteger(o.best)) d.best = clamp(o.best, 0, LAST + 1);
+    } catch (_) {}
+    return d;
+  },
+  save(d, st) {
+    try { const s = st === undefined ? this.store() : st; if (!s) return false; s.setItem(this.KEY, JSON.stringify(d)); return true; } catch (_) { return false; }
+  },
+};
+// 段階 i の表示：まだ着いていない段階は「？？？」
+function stageLabel(i, seenMax) {
+  const seen = i <= seenMax;
+  return { seen, height: seen ? CFG.levels[i].height : '？？？', name: seen ? CFG.levels[i].name : '？？？' };
+}
+
 // キー入力：スペース・Enter（押しっぱなしの連続入力は除く）と ← →
 function acceptKey(e) {
   if (e.repeat) return false;
@@ -292,6 +338,7 @@ const Game = {
   dropperX: CFG.dropStartX, holding: false, grabX: CFG.dropStartX, keys: { left: false, right: false },
   drop: null, result: null, resultT: 0, overT: 0, tries: 0, wins: 0,
   cleared: 0, reached: -1, allClear: false,   // この挑戦で入れた段階の数／最後に入れた段階／全部入れたか
+  rec: { seenMax: -1, best: 0 }, useStorage: false,   // いままでの記録。useStorage のときだけ localStorage に保存（検証ページは保存しない）
   events: [],
 
   reset() {
@@ -308,8 +355,8 @@ const Game = {
   wind(t) { return windAt(t === undefined ? this.t : t, this.lv()); },
   faceX(t) { return faceXAt(t === undefined ? this.t : t, this.lv()); },
   stageTime(t) { return (t === undefined ? this.t : t) - this.stageT0; },   // この段階が始まってからの秒数
-  blink(t) { return blinkState(this.stageTime(t), this.stage); },
-  lid(t) { return lidAt(this.stageTime(t), this.stage); },
+  // 「オーライ」の吹き出し：狙っている間だけ（滴を離したあとは出さない）
+  orai(t) { return this.mode === 'aim' ? oraiAt(this.stageTime(t)) : 0; },
   // 落ちた割合 0〜1
   progress() {
     const d = this.drop; if (!d) return 0;
@@ -324,9 +371,14 @@ const Game = {
   canSkip() { return this.mode === 'result' && this.resultT >= CFG.retryWait; },
   canRetry() { return this.mode === 'over' && this.overT >= CFG.retryWait; },
 
+  // その段階に着いた（記録に残す。着いたことのない段階は「？？？」のまま）
+  arrive() {
+    if (this.stage > this.rec.seenMax) { this.rec.seenMax = this.stage; if (this.useStorage) Rec.save(this.rec); }
+  },
+
   begin() {
     if (this.mode !== 'title') return;
-    this.mode = 'aim'; this.holding = false; this.stageT0 = this.t;
+    this.mode = 'aim'; this.holding = false; this.stageT0 = this.t; this.arrive();
     this.events.push({ type: 'begin', stage: this.stage });
   },
 
@@ -334,7 +386,7 @@ const Game = {
   retry() {
     if (!this.canRetry()) return false;
     this.mode = 'aim'; this.holding = false; this.stageT0 = this.t;
-    this.stage = clamp(CFG.startStage | 0, 0, LAST);
+    this.stage = clamp(CFG.startStage | 0, 0, LAST); this.arrive();
     this.drop = null; this.result = null; this.resultT = 0; this.overT = 0;
     this.cleared = 0; this.reached = -1; this.allClear = false;
     this.events.push({ type: 'retry', stage: this.stage });
@@ -347,7 +399,7 @@ const Game = {
     const ok = this.result.kind === 'success';
     this.holding = false;
     if (ok && this.stage < LAST) {
-      this.drop = null; this.result = null; this.resultT = 0; this.stage++; this.mode = 'aim'; this.stageT0 = this.t;
+      this.drop = null; this.result = null; this.resultT = 0; this.stage++; this.mode = 'aim'; this.stageT0 = this.t; this.arrive();
       this.events.push({ type: 'next', stage: this.stage });
     } else {
       this.mode = 'over'; this.overT = 0; this.allClear = ok;
@@ -432,13 +484,12 @@ const Game = {
         const f = (CFG.faceY - d.py) / (d.y - d.py);
         const hx = d.px + (d.x - d.px) * f, tc = this.t + f * h;
         const fx = faceXAt(tc, lv), rel = hx - fx;
-        let part = partAt(rel);
-        if (part === 'eye' && blinkState(tc - this.stageT0, this.stage) === 'closed') part = 'lid';   // 目を閉じた瞬間：まぶたに弾かれる
+        const part = partAt(rel);   // 目はずっと開いている（まばたきはない）
         const ok = part === 'eye';
         d.judged = true; d.x = hx; d.y = CFG.faceY;
         this.result = { kind: ok ? 'success' : 'fail', part, rel, x: hx, faceX: fx, t: tc, fall: tc - d.t0, stage: this.stage };
         this.tries++;
-        if (ok) { this.wins++; this.cleared = this.stage + 1; this.reached = this.stage; }
+        if (ok) { this.wins++; this.cleared = this.stage + 1; this.reached = this.stage; if (this.cleared > this.rec.best) { this.rec.best = this.cleared; if (this.useStorage) Rec.save(this.rec); } }
         this.mode = 'result'; this.resultT = 0;
         if (part !== 'ground') d.done = true;
         this.events.push({ type: 'result', kind: this.result.kind, part, stage: this.stage });
@@ -449,7 +500,7 @@ const Game = {
     } else if (d && d.landT >= 0) d.landT += h;
     if (this.mode === 'result') {
       this.resultT += h;
-      if (this.resultT >= (this.result.kind === 'success' ? CFG.reactSuccess : CFG.reactFail) - 1e-9) this.advance();
+      if (this.resultT >= reactSecs(this.result.kind, this.result.stage) - 1e-9) this.advance();
     } else if (this.mode === 'over') this.overT += h;
     this.t += h;
   },
@@ -845,13 +896,15 @@ function renderTall(tv, lv) {
   }
   // 落ちている間と、結果：滴を追って下へ → 下の人の場面が上がってくる → 顔のアップ
   const p = m === 'fall' ? Game.progress() : 1, c = camFor(p), d = Game.drop;
-  const k = clamp(Math.pow(p, 0.8), 0, 1);
+  // 空の色：宇宙の段階は、星空 → 大気圏 → 昼の空 → 地上へ、はっきり変わっていく
+  const k = SPACE[id] ? ease(clamp((p - 0.1) / 0.65, 0, 1)) : clamp(Math.pow(p, 0.8), 0, 1);
+  const heat = heatAt(p, lv);
   fillScreen(mixc(skyU[0], SKY_LOW[0], k), mixc(skyU[1], SKY_LOW[1], k));
   setCam(1, 0, 0, 0, 0);
   const fx = Game.faceX(tv);
   if (c.q < 1) {
     const ys = -(150 * c.scroll + 300 * c.e);
-    if (SPACE[id]) drawStars(1 - k, ys, tv); else drawCloudLayer(tv, ys * 1.6, 0.6);
+    if (SPACE[id]) { drawStars(1 - k, ys, tv); drawCloudLayer(tv, ys * 1.6, 0.6 * clamp((p - 0.35) / 0.35, 0, 1)); } else drawCloudLayer(tv, ys * 1.6, 0.6);
     drawUpper(id, ys, tv, k);
     cx.save(); cx.translate(0, ys); drawRig(lv, tv); cx.restore();
   }
@@ -861,12 +914,42 @@ function renderTall(tv, lv) {
     lowerScene(tv, true);
   }
   setCam(1, 0, 0, 0, 0);
+  if (heat > 0.02 && m === 'fall') {   // 大気圏のまぶしさ：画面の下から赤くそまる
+    cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const g = cx.createLinearGradient(0, H, 0, H * 0.25); g.addColorStop(0, 'rgba(255,110,40,' + (0.55 * heat).toFixed(2) + ')'); g.addColorStop(1, 'rgba(255,80,30,0)');
+    cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+    setCam(1, 0, 0, 0, 0);
+  }
   if (m === 'fall' && d && !d.judged) {
     const cxk = lerp(50, fx, c.e), sx = 50 + (d.x - cxk) * c.zoom, sy = lerp(lv.dropY0 + 2, 118, c.q);
     drawSpeedLines(tv, clamp(p * 3, 0, 1) * (1 - c.e * 0.85) * (0.4 + 0.6 * idx / LAST));
     setCam(1, 0, 0, 0, 0);
-    drawDrop(sx, sy, 1.25 * (1 + (c.zoom - 1) * 0.9));
+    const dr = 1.25 * (1 + (c.zoom - 1) * 0.9);
+    if (heat > 0.02) drawFireball(sx, sy, dr, heat, tv, d.vx);   // 大気圏で赤く光って、尾を引く
+    else drawDrop(sx, sy, dr);
   }
+}
+
+// 大気圏で赤く光る滴（先が白く熱く、後ろに尾を引く）
+function drawFireball(x, y, r, heat, tv, vx) {
+  const lean = clamp(-vx * 0.04, -1.2, 1.2), L = (14 + 34 * heat) * (r / 1.25) * 0.8, N = 10;
+  const passes = [['rgba(255,60,25,0.55)', 1.0], ['rgba(255,150,40,0.8)', 0.62], ['rgba(255,245,190,0.95)', 0.3]];
+  for (const [col, wk] of passes) {
+    cx.fillStyle = col; cx.beginPath();
+    const side = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, w = r * 1.9 * wk * (1 - t) * (0.7 + 0.3 * heat), px = x + lean * t * L * 0.5 + Math.sin(tv * 26 + t * 9) * 0.9 * t * heat, py = y - r * 0.4 - t * L;
+      side.push([px, py, w]);
+    }
+    cx.moveTo(side[0][0] - side[0][2], side[0][1]);
+    for (const q of side) cx.lineTo(q[0] - q[2], q[1]);
+    for (let i = N; i >= 0; i--) cx.lineTo(side[i][0] + side[i][2], side[i][1]);
+    cx.closePath(); cx.fill();
+  }
+  const g = cx.createRadialGradient(x, y, 0, x, y, r * 4.5 * (0.6 + 0.4 * heat));
+  g.addColorStop(0, 'rgba(255,250,200,' + (0.9 * heat).toFixed(2) + ')'); g.addColorStop(0.35, 'rgba(255,120,40,' + (0.6 * heat).toFixed(2) + ')'); g.addColorStop(1, 'rgba(255,60,20,0)');
+  cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r * 4.5, 0, 6.3); cx.fill();
+  cx.fillStyle = '#fff6c8'; cx.beginPath(); cx.arc(x, y, r * 1.05, 0, 6.3); cx.fill();   // 白熱した滴
 }
 
 function render() {
@@ -880,48 +963,85 @@ function render() {
     cx.fillStyle = 'rgba(255,255,255,' + (1 - st / 0.5).toFixed(2) + ')'; cx.fillRect(0, 0, W, H);
   }
 }
-// ===== 下の人の絵（仮）。顔は横向きで上を向き、目を見開いている。座標は目の中心が x = 0、顔の上面が y = faceY =====
+// ===== 下の人の絵（仮）。顔は横向きで上を向き、目をずっと見開いている。座標は目の中心が x = 0、顔の上面が y = faceY =====
+// 目を閉じるのは、成功の「しみる」反応と、鼻に当たったくしゃみのときだけ（まばたきはない）
+const ease = k => k * k * (3 - 2 * k);
+function star4(x, y, r) {
+  cx.beginPath();
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, rad = i % 2 ? r * 0.38 : r; cx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
+  cx.closePath(); cx.fill();
+}
+
 function drawPerson(tv) {
   const fx = Game.faceX(tv), res = Game.result, rt = Game.resultT, part = res ? res.part : '';
   const fy = CFG.faceY;
   const inResult = (Game.mode === 'result' || Game.mode === 'over') && res;   // 結果の画面でも、最後の反応のまま
-  // 反応で体が動く
-  let ox = 0, oy = 0;
-  if (inResult) {
-    if (part === 'lid') oy = 1.2 * Math.sin(clamp(rt / 0.2, 0, 1) * Math.PI);
-    else if (part === 'eye') { oy = -0.9 * Math.abs(Math.sin(rt * 14)) * Math.exp(-rt * 2.5); ox = Math.sin(rt * 55) * 0.5 * Math.exp(-rt * 3); }
-    else if (part === 'forehead') oy = 1.6 * Math.sin(clamp(rt / 0.25, 0, 1) * Math.PI);
+  const R = inResult && part === 'eye' ? reactionFor(res.stage) : null;       // 成功の反応（段階で大きくなる）
+
+  // ---- 反応で体が動く ----
+  let ox = 0, oy = 0, ang = 0, lift = [0, 0];
+  if (R) {
+    if (R.tier === 0) {                       // 二階・三階：目をぎゅっと閉じて、ぶるっと震える程度
+      oy = -0.9 * Math.abs(Math.sin(rt * 14)) * Math.exp(-rt * 2.5); ox = Math.sin(rt * 55) * 0.5 * Math.exp(-rt * 3);
+    } else if (R.tier === 1) {                // 中くらい：のけぞって、足踏み
+      const a = Math.min(1, rt / 0.2), back = 1 - ease(clamp((rt - 1.0) / 0.35, 0, 1));
+      ang = -(0.22 + 0.32 * R.amp) * ease(a) * back;
+      lift = [Math.max(0, Math.sin(rt * 17)) * 3.5 * R.amp, Math.max(0, -Math.sin(rt * 17)) * 3.5 * R.amp];
+      oy = -Math.abs(Math.sin(rt * 17)) * 1.2 * R.amp;
+    } else {                                   // 高い段階：飛び上がる・回る（月がいちばん大きい）
+      oy = -R.hop * Math.abs(Math.sin(rt * Math.PI * 1.7)) * Math.exp(-rt * 0.75);
+      ang = R.spin * Math.PI * 2 * ease(clamp(rt / (0.65 + 0.25 * R.spin), 0, 1));
+      ox = Math.sin(rt * 30) * 0.6 * Math.exp(-rt * 2);
+    }
+  } else if (inResult) {
+    if (part === 'forehead') oy = 1.6 * Math.sin(clamp(rt / 0.25, 0, 1) * Math.PI);
     else if (part === 'nose') oy = -2.2 * Math.sin(clamp(rt / 0.3, 0, 1) * Math.PI) * (rt > 0.12 ? 1 : 0.4);
     else if (part === 'cheek') ox = Math.sin(rt * 40) * 0.9 * Math.exp(-rt * 4);
+    else if (part === 'ground') oy = 0.6 * Math.sin(clamp(rt / 0.5, 0, 1) * Math.PI);   // しょんぼり
   }
-  // まぶた：結果の反応があるときはそれに従い、そうでなければ、まばたき（予兆でしょぼしょぼ→閉じる）
-  let lid = inResult ? ((part === 'eye' || part === 'lid' || (part === 'nose' && rt > 0.1)) ? 1 : 0) : Game.lid(tv);
-  if (inResult && lid === 0 && part !== 'ground' && part !== 'forehead' && part !== 'cheek') lid = Game.lid(tv);
-  const closed = lid > 0.95;
-  const squint = !inResult && lid > 0.05 && lid < 0.95;   // 予兆：目がしょぼしょぼ
-  const worry = (inResult && part !== 'eye') || squint;
+  // 足取り：オーライ、オーライと真下に入ろうとする（成功の反応のあいだは反応が優先）
+  const lv = Game.lv(), sp = R ? null : stepOf(tv, lv);
+  let spread = 0;
+  if (sp) {
+    lift = [sp.l, sp.r]; spread = sp.brace;
+    oy += -Math.abs(Math.sin(Math.PI * fx / CFG.stride)) * 0.5 * sp.mv + sp.brace * 0.7;   // 歩くと小さく弾み、踏ん張ると少し沈む
+    ang = clamp(sp.v * 0.02, -0.1, 0.1) * (1 - sp.brace);                                    // 進む向きへ少し傾く
+  }
+  const closed = !!R || (inResult && part === 'nose' && rt > 0.1) || (inResult && part === 'forehead' && rt < 0.3);   // 目を閉じる反応
+  const worry = inResult && !R;
   // 落ちてくる滴を見て、目が少し大きくなる
   let wide = 1;
-  if (Game.mode === 'fall' && Game.drop) wide = 1 + 0.18 * clamp((Game.drop.y - CFG.dropY0) / (CFG.faceY - CFG.dropY0), 0, 1);
+  if (Game.mode === 'fall' && Game.drop) wide = 1 + 0.18 * clamp((Game.drop.y - Game.lv().dropY0) / (CFG.faceY - Game.lv().dropY0), 0, 1);
 
   cx.save();
   cx.translate(fx + ox, oy);
+  cx.save();
+  if (ang) {
+    const pv = R && R.tier >= 2 ? [-6, 146] : [-30, 158];      // 回るのは体の真ん中、のけぞるのは足もとを軸に
+    cx.translate(pv[0], pv[1]); cx.rotate(ang); cx.translate(-pv[0], -pv[1]);
+  }
   cx.lineJoin = 'round'; cx.lineCap = 'round';
   const line = '#7a5a3a';
 
   // 体（頭の左下。小さな体で、地面に立っている）
-  cx.fillStyle = '#3a3a4a'; cx.fillRect(-40, 155, 18, 3);                       // 靴
-  cx.fillStyle = '#6b6f9a'; cx.fillRect(-37, 148, 12, 8);                       // ズボン
+  cx.fillStyle = '#3a3a4a'; cx.fillRect(-40 - 2 * spread, 155 - lift[0], 9, 3); cx.fillRect(-31 + 2 * spread, 155 - lift[1], 9, 3);   // 靴（踏ん張るときは広げる）
+  cx.fillStyle = '#6b6f9a'; cx.fillRect(-37, 148, 12, 8 - Math.max(lift[0], lift[1]) * 0.5);                  // ズボン
   cx.fillStyle = '#5aa9e6'; rr(cx, -41, 137, 20, 14, 4); cx.fill(); cx.strokeStyle = line; cx.lineWidth = 0.6; cx.stroke();   // シャツ
-  cx.strokeStyle = '#ffd9b0'; cx.lineWidth = 2.6;                                // 腕（だらんと下げる）
-  cx.beginPath(); cx.moveTo(-31, 142); cx.lineTo(-31, 152); cx.stroke();
+  cx.strokeStyle = '#ffd9b0'; cx.lineWidth = 2.6;                                // 腕（だらんと下げる。高い段階の成功では万歳）
+  cx.beginPath();
+  if (sp) {   // 両手を少し広げて構える（足が出るたびに小さくゆれ、踏ん張るときは震える）
+    const wob = Math.sin(Math.PI * fx / CFG.stride * 2) * 0.8 * sp.mv + sp.brace * Math.sin(tv * 40) * 0.4;
+    cx.moveTo(-31, 141); cx.lineTo(-41, 137 + wob); cx.moveTo(-31, 141); cx.lineTo(-22, 137 - wob);
+  } else if (R && R.tier >= 2) { cx.moveTo(-31, 142); cx.lineTo(-37, 131 - Math.abs(Math.sin(rt * 12)) * 2); cx.moveTo(-31, 142); cx.lineTo(-24, 131 - Math.abs(Math.cos(rt * 12)) * 2); }
+  else { cx.moveTo(-31, 142); cx.lineTo(-31, 152); }
+  cx.stroke();
 
   // 頭（上面が顔）
   const head = () => rr(cx, -24, fy, 48, 21, 9);
   cx.fillStyle = '#ffd9b0'; head(); cx.fill();
   cx.save(); head(); cx.clip();
   cx.fillStyle = '#4a3328'; cx.fillRect(-25, fy - 1, 9, 24);                    // 髪（後ろ側）
-  cx.fillStyle = '#ffb9a0'; cx.beginPath(); cx.arc(17, fy + 3, 3.4, 0, 6.3); cx.globalAlpha = 0.55; cx.fill(); cx.globalAlpha = 1;   // ほおの赤み
+  cx.fillStyle = '#ffb9a0'; cx.beginPath(); cx.arc(17, fy + 3, 3.4 + (inResult && part === 'cheek' ? 1.6 * Math.exp(-rt * 3) : 0), 0, 6.3); cx.globalAlpha = 0.55; cx.fill(); cx.globalAlpha = 1;   // ほおの赤み
   cx.restore();
   cx.strokeStyle = line; cx.lineWidth = 0.7; head(); cx.stroke();
 
@@ -929,17 +1049,18 @@ function drawPerson(tv) {
   cx.strokeStyle = '#4a3328'; cx.lineWidth = 1.5;
   cx.beginPath();
   if (closed) { cx.moveTo(-13.5, fy + 0.2); cx.lineTo(-8.5, fy - 0.9); }          // ぎゅっと寄る
-  else if (worry) { cx.moveTo(-13.5, fy - 0.8); cx.lineTo(-8.5, fy + 0.3); }      // 困り眉
+  else if (worry) { cx.moveTo(-13.5, fy - 0.8); cx.lineTo(-8.5, fy + 0.3); }      // 困り眉（ちょっと迷惑そう）
   else { cx.moveTo(-13.5, fy + 0.3); cx.lineTo(-8.5, fy - 0.8); }                 // きりっ
   cx.stroke();
 
-  // 鼻
-  const nb = part === 'nose' && inResult ? 1 + 0.9 * Math.exp(-rt * 4) : 1;
-  cx.fillStyle = '#ffd9b0'; cx.strokeStyle = line; cx.lineWidth = 0.7;
+  // 鼻（くしゃみのときは赤くふくらむ）
+  const sneeze = inResult && part === 'nose';
+  const nb = sneeze ? 1 + 0.9 * Math.exp(-rt * 4) : 1;
+  cx.fillStyle = sneeze ? '#ff9f8c' : '#ffd9b0'; cx.strokeStyle = line; cx.lineWidth = 0.7;
   cx.beginPath(); cx.moveTo(CFG.eyeHalf + 0.2, fy); cx.quadraticCurveTo(9.5, fy - 4.6 * nb, 12.8, fy); cx.closePath(); cx.fill(); cx.stroke();
   cx.fillStyle = '#b57a5a'; cx.beginPath(); cx.arc(10.9, fy - 0.9, 0.5, 0, 6.3); cx.fill();
 
-  // 目
+  // 目（ずっと見開いている）
   const eh = CFG.eyeHalf - 0.4;
   if (closed) {
     cx.strokeStyle = '#2b2b3a'; cx.lineWidth = 1.5;
@@ -947,51 +1068,237 @@ function drawPerson(tv) {
     cx.lineWidth = 0.7;
     for (const lx of [-3.6, 0, 3.6]) { cx.beginPath(); cx.moveTo(lx, fy + 1.9); cx.lineTo(lx * 1.25, fy + 3.6); cx.stroke(); }
   } else {
-    const ry = Math.max(0.7, 3.3 * wide * (1 - lid * 1.4)), cy = fy + 1.4 + (3.3 * wide - ry) * 0.25;   // しょぼしょぼ：細く、ゆれる
+    const ry = 3.3 * wide, cy = fy + 1.4;
     cx.fillStyle = '#fff'; cx.strokeStyle = '#2b2b3a'; cx.lineWidth = 0.7;
     cx.beginPath(); cx.ellipse(0, cy, eh, ry, 0, 0, 6.3); cx.fill(); cx.stroke();
-    const ir = Math.min(2.5 * Math.min(wide, 1.1), ry * 0.95);
+    const ir = 2.5 * Math.min(wide, 1.1);
     cx.fillStyle = '#5a3a22'; cx.beginPath(); cx.arc(0, cy - 0.2, ir, 0, 6.3); cx.fill();
     cx.fillStyle = '#1b1b24'; cx.beginPath(); cx.arc(0, cy - 0.2, ir * 0.52, 0, 6.3); cx.fill();
-    if (!squint) { cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(-0.8, cy - 0.9, 0.6, 0, 6.3); cx.fill(); }
+    cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(-0.8, cy - 0.9, 0.6, 0, 6.3); cx.fill();
     cx.strokeStyle = '#2b2b3a'; cx.lineWidth = 0.7;                                // 上まつげ
     for (const lx of [-4, 0, 4]) { cx.beginPath(); cx.moveTo(lx, fy - 0.8); cx.lineTo(lx * 1.2, fy - 2.6); cx.stroke(); }
   }
 
   // 口（ほおの先）
   cx.strokeStyle = '#8a4a3a'; cx.lineWidth = 0.9; cx.beginPath();
-  if (inResult && part === 'eye') { cx.moveTo(18.5, fy + 5.5); cx.quadraticCurveTo(20, fy + 4, 21, fy + 5.5); cx.quadraticCurveTo(22, fy + 7, 23, fy + 5.5); }   // 「しみる〜」と、ゆがむ
+  if (R && R.tier >= 2) { cx.fillStyle = '#b03a3a'; cx.ellipse(20.5, fy + 5.5, 1.6, 2 + 0.8 * Math.abs(Math.sin(rt * 12)), 0, 0, 6.3); cx.fill(); }   // 「しみるぅ〜！」と大きな口
+  else if (R) { cx.moveTo(18.5, fy + 5.5); cx.quadraticCurveTo(20, fy + 4, 21, fy + 5.5); cx.quadraticCurveTo(22, fy + 7, 23, fy + 5.5); }              // 「しみる〜」と、ゆがむ
   else if (inResult && part === 'cheek') cx.arc(20, fy + 5.5, 1.4, 0, 6.3);
   else if (worry) { cx.moveTo(18.5, fy + 6.5); cx.quadraticCurveTo(20.5, fy + 4.6, 22.5, fy + 6.5); }
   else { cx.moveTo(18.5, fy + 5.5); cx.lineTo(22.5, fy + 5.5); }
   cx.stroke();
+  cx.restore();   // 回転ここまで
 
-  if (inResult) drawReaction(part, rt, fy);
+  if (inResult) drawReaction(part, rt, fy, res, R);
+  const ob = Game.orai(tv);
+  if (ob > 0.01) drawOrai(ob, fy);
   cx.restore();
 }
 
-// 反応の小さな飾り（汗・くしゃみ・しみるときの線）
-function drawReaction(part, rt, fy) {
+// 「オーライ」の吹き出し（狙っている間だけ。小さく控えめに）
+function drawOrai(v, fy) {
+  const w = 17, h = 6.6, x = -26, y = fy - 16.5;
+  cx.save(); cx.globalAlpha = v; cx.translate(x + w / 2, y + h / 2); cx.scale(0.85 + 0.15 * v, 0.85 + 0.15 * v); cx.translate(-(x + w / 2), -(y + h / 2));
+  cx.fillStyle = '#fff'; cx.strokeStyle = '#7a5a3a'; cx.lineWidth = 0.5;
+  rr(cx, x, y, w, h, 2.4); cx.fill(); cx.stroke();
+  cx.beginPath(); cx.moveTo(x + w - 5, y + h - 0.2); cx.lineTo(x + w - 2, y + h + 3); cx.lineTo(x + w - 8, y + h - 0.2); cx.closePath(); cx.fill();
+  cx.fillStyle = '#fff'; cx.fillRect(x + w - 7.6, y + h - 1, 5.2, 1.4);
+  cx.fillStyle = '#2b2b3a'; cx.font = 'bold 3.6px "Hiragino Maru Gothic ProN","Yu Gothic UI",Meiryo,sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  cx.fillText('オーライ', x + w / 2, y + h / 2 + 0.2);
+  cx.restore();
+}
+
+// 当たった所の濡れたあと（ぺちっ・ぺたっ）と、はじける線
+function wetSpot(rel, rt, fy) {
+  const k = clamp(rt / 0.12, 0, 1);
+  cx.fillStyle = 'rgba(74,168,255,0.92)'; cx.beginPath(); cx.ellipse(rel, fy - 0.5, 1.6 + 2.6 * k, 0.9 + 0.6 * k, 0, 0, 6.3); cx.fill();
+  cx.fillStyle = '#ffffffcc'; cx.beginPath(); cx.arc(rel - 0.8, fy - 0.9, 0.5, 0, 6.3); cx.fill();
+  if (rt < 0.32) {
+    cx.strokeStyle = 'rgba(255,255,255,' + (1 - rt / 0.32).toFixed(2) + ')'; cx.lineWidth = 0.7;
+    for (let i = 0; i < 5; i++) { const a = -Math.PI * (0.12 + 0.19 * i), r0 = 3 + rt * 12; cx.beginPath(); cx.moveTo(rel + Math.cos(a) * r0, fy - 1 + Math.sin(a) * r0); cx.lineTo(rel + Math.cos(a) * (r0 + 2.4), fy - 1 + Math.sin(a) * (r0 + 2.4)); cx.stroke(); }
+  }
+}
+
+// 反応の飾り（成功の星・湯気・輪、失敗の汗・くしゃみ・がーん）
+function drawReaction(part, rt, fy, res, R) {
   cx.lineCap = 'round';
-  if (part === 'eye') {
-    cx.strokeStyle = '#ffffffcc'; cx.lineWidth = 0.8;
-    for (const [x, a] of [[-9, -2.2], [0, -1.57], [9, -0.9]]) {   // 目のまわりに「しみる」放射線
+  if (R) {
+    const dur = R.secs, fade = 1 - clamp((rt - 0.25 * dur) / (0.75 * dur), 0, 1);
+    cx.strokeStyle = '#ffffffcc'; cx.lineWidth = 0.8;               // 目のまわりの「しみる」放射線
+    for (const [x, a] of [[-9, -2.2], [0, -1.57], [9, -0.9]]) {
       const r0 = 7 + Math.min(rt, 0.3) * 4;
       cx.beginPath(); cx.moveTo(x + Math.cos(a) * r0 * 0.8, fy + 1 + Math.sin(a) * r0); cx.lineTo(x + Math.cos(a) * (r0 + 3), fy + 1 + Math.sin(a) * (r0 + 3)); cx.stroke();
     }
+    if (R.tier >= 1) {                                               // 星（段階が上がるほど多く、遠くまで）
+      const cols = ['#ffe14d', '#ffffff', '#ffb0d0', '#9fe6ff'];
+      for (let i = 0; i < R.stars; i++) {
+        const h1 = hash(i * 1.3 + 1), h2 = hash(i * 2.7 + 2), h3 = hash(i * 3.9 + 3), h4 = hash(i * 5.1 + 4);
+        const p = Math.max(0, rt - 0.04 * h1) * (0.8 + 0.6 * h2), r = 5 + p * (14 + 18 * R.amp) * (0.5 + h3), a = i * 2.399;
+        cx.globalAlpha = fade * clamp(p * 6, 0, 1); cx.fillStyle = cols[i % 4];
+        star4(Math.cos(a) * r * 1.3, fy + 1 + Math.sin(a) * r * 0.85 - p * 3, (1.1 + 1.4 * h4) * (0.7 + 0.6 * R.amp));
+      }
+      cx.globalAlpha = 1;
+    }
+    if (R.steam) {                                                   // 湯気（頭から立ちのぼる）
+      cx.fillStyle = '#ffffff';
+      for (let i = 0; i < 7; i++) {
+        const h = hash(i * 4.4), ph = ((rt * (0.5 + 0.5 * h) + i * 0.17) % 1);
+        cx.globalAlpha = 0.65 * (1 - ph) * fade; cx.beginPath(); cx.arc(-16 + i * 5.5 + Math.sin(rt * 5 + i) * 1.4, fy - 2 - ph * 16, 1.4 + ph * 2.2, 0, 6.3); cx.fill();
+      }
+      cx.globalAlpha = 1;
+    }
+    if (R.tier >= 3) {                                               // 最大級：光の輪が広がる
+      for (let j = 0; j < 2; j++) {
+        const t = rt - j * 0.28; if (t <= 0) continue;
+        cx.globalAlpha = clamp(1 - t / 0.9, 0, 1) * 0.9; cx.strokeStyle = j ? '#ffffff' : '#ffe14d'; cx.lineWidth = 1.6 - j * 0.6;
+        cx.beginPath(); cx.arc(0, fy + 4, 4 + t * 55, 0, 6.3); cx.stroke();
+      }
+      cx.globalAlpha = 1;
+    }
+  } else if (part === 'forehead') {
+    wetSpot(clamp(res.rel, -20, -7), rt, fy);
+    sweat(-17, fy, rt);
+  } else if (part === 'cheek') {
+    wetSpot(clamp(res.rel, 14, 21), rt, fy);
+    sweat(8, fy, rt);
   } else if (part === 'nose') {
     if (rt > 0.1) {   // くしゃみのしぶき
       cx.fillStyle = '#ffffffdd'; cx.globalAlpha = clamp(1 - (rt - 0.1) / 0.6, 0, 1);
-      for (let i = 0; i < 6; i++) { const a = -0.5 - i * 0.28, r = 3 + (rt - 0.1) * 26; cx.beginPath(); cx.arc(11 + Math.cos(a) * r, fy - 3 + Math.sin(a) * r, 0.5 + (i % 2) * 0.3, 0, 6.3); cx.fill(); }
+      for (let i = 0; i < 8; i++) { const a = -0.5 - i * 0.22, r = 3 + (rt - 0.1) * 26; cx.beginPath(); cx.arc(11 + Math.cos(a) * r, fy - 3 + Math.sin(a) * r, 0.5 + (i % 2) * 0.3, 0, 6.3); cx.fill(); }
       cx.globalAlpha = 1;
     }
-  } else if (part === 'forehead' || part === 'cheek' || part === 'ground' || part === 'lid') {
-    // 汗
-    const sx = part === 'cheek' ? 8 : -17, k = clamp(rt / 0.5, 0, 1);
-    cx.fillStyle = '#8fd0ff'; cx.strokeStyle = '#1f5fb0'; cx.lineWidth = 0.3;
-    cx.beginPath(); cx.moveTo(sx, fy - 7 + k); cx.quadraticCurveTo(sx + 1.6, fy - 4.6 + k, sx + 1.1, fy - 3.8 + k); cx.arc(sx, fy - 3.8 + k, 1.1, 0, Math.PI); cx.quadraticCurveTo(sx - 1.6, fy - 4.6 + k, sx, fy - 7 + k); cx.fill(); cx.stroke();
+    cx.strokeStyle = '#ffffffcc'; cx.lineWidth = 0.8;   // 「はっくしょん」の勢いの線
+    for (let i = 0; i < 3; i++) { cx.beginPath(); cx.moveTo(17 + i * 2, fy - 7 + i * 3); cx.lineTo(22 + i * 2, fy - 8 + i * 3.4); cx.stroke(); }
+  } else if (part === 'ground') {
+    // がーん（おでこの上に縦線）と汗
+    cx.strokeStyle = '#3a4a7a'; cx.lineWidth = 0.9; cx.globalAlpha = clamp(rt / 0.4, 0, 1);
+    for (let j = 0; j < 4; j++) { cx.beginPath(); cx.moveTo(-10 + j * 6, fy - 12); cx.lineTo(-10 + j * 6, fy - 5 - (j % 2) * 2); cx.stroke(); }
+    cx.globalAlpha = 1;
+    sweat(-17, fy, rt);
   }
 }
+function sweat(sx, fy, rt) {
+  const k = clamp(rt / 0.5, 0, 1);
+  cx.fillStyle = '#8fd0ff'; cx.strokeStyle = '#1f5fb0'; cx.lineWidth = 0.3;
+  cx.beginPath(); cx.moveTo(sx, fy - 7 + k); cx.quadraticCurveTo(sx + 1.6, fy - 4.6 + k, sx + 1.1, fy - 3.8 + k); cx.arc(sx, fy - 3.8 + k, 1.1, 0, Math.PI); cx.quadraticCurveTo(sx - 1.6, fy - 4.6 + k, sx, fy - 7 + k); cx.fill(); cx.stroke();
+}
+// ===== 音（WebAudio で合成。ファイルなし）=====
+// 最初のタップ（Snd.init）で AudioContext を始める。全体の音量を絞り、コンプレッサーを通して割れないようにする。
+// 使えない環境では何もしない（落ちない）。
+const Snd = {
+  ctx: null, master: null, comp: null, noiseBuf: null, windNode: null,
+  played: [],   // 検証用：鳴らした音の名前
+
+  init() {
+    if (this.ctx) { try { if (this.ctx.state === 'suspended') this.ctx.resume(); } catch (_) {} return true; }
+    try {
+      const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+      if (!AC) return false;
+      const c = new AC();
+      const comp = c.createDynamicsCompressor();
+      comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 8; comp.attack.value = 0.003; comp.release.value = 0.2;
+      const m = c.createGain(); m.gain.value = CFG.audio.master;
+      m.connect(comp); comp.connect(c.destination);
+      this.ctx = c; this.master = m; this.comp = comp;
+      const len = c.sampleRate, b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.noiseBuf = b;
+      return true;
+    } catch (_) { this.ctx = null; return false; }
+  },
+
+  // ---- 部品 ----
+  now() { return this.ctx.currentTime; },
+  // 音程が滑る音。gain は 1 つの音の最大の大きさ（peak 以内に収める）
+  tone(f0, f1, t0, dur, gain, type) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    const pk = Math.min(gain, CFG.audio.peak);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(pk, t0 + Math.min(0.01, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  },
+  // ノイズ（フィルターで色をつける）
+  noise(type, f0, f1, q, t0, dur, gain) {
+    const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    const pk = Math.min(gain, CFG.audio.peak);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(pk, t0 + Math.min(0.01, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t0); s.stop(t0 + dur + 0.02);
+  },
+
+  // ---- 音の名前 → 鳴らし方 ----
+  // tier：成功の反応の段（0〜3）。高いほど音数が増えて、きらきらが付く
+  play(name, tier) {
+    this.played.push(name);
+    if (!this.ctx) return false;
+    try {
+      const t = this.now();
+      switch (name) {
+        case 'drop':   // ぽちゃ
+          this.tone(820, 300, t, 0.1, 0.3); this.tone(560, 240, t + 0.07, 0.09, 0.16); break;
+        case 'success': {
+          const notes = CFG.successNotes[clamp(tier | 0, 0, CFG.successNotes.length - 1)], n = notes.length;
+          notes.forEach((f, i) => this.tone(f, f, t + i * 0.075, 0.2 + 0.05 * tier, 0.22 + 0.02 * tier, i % 2 ? 'sine' : 'triangle'));
+          if (tier >= 2) this.noise('highpass', 5000, 7000, 1, t + n * 0.075, 0.35, 0.07);          // きらきら
+          if (tier >= 3) { this.tone(196, 392, t, 0.5, 0.2, 'sawtooth'); this.tone(1568, 2093, t + n * 0.075, 0.4, 0.14); }
+          break;
+        }
+        case 'pechi':  // おでこ：ぺちっ
+          this.noise('bandpass', 1900, 1100, 3, t, 0.05, 0.3); this.tone(320, 110, t, 0.06, 0.2); break;
+        case 'sneeze': // 鼻：はっくしょん（息を吸って、はじける）
+          this.noise('bandpass', 500, 2600, 2, t, 0.26, 0.12); this.noise('bandpass', 1500, 500, 1.2, t + 0.3, 0.2, 0.3); this.tone(900, 380, t + 0.3, 0.12, 0.12); break;
+        case 'peta':   // ほお：ぺたっ
+          this.noise('lowpass', 900, 500, 1, t, 0.08, 0.3); this.tone(230, 130, t, 0.09, 0.2); break;
+        case 'potata': // 地面：ぽたっ
+          this.tone(430, 170, t, 0.12, 0.26); this.tone(260, 170, t + 0.1, 0.1, 0.1); break;
+        case 'stageup': // 次の段階へ：短い上がり音
+          this.tone(523, 523, t, 0.09, 0.16, 'triangle'); this.tone(784, 784, t + 0.08, 0.14, 0.16, 'triangle'); break;
+        default: return false;
+      }
+      return true;
+    } catch (_) { return false; }
+  },
+
+  // 結果に合わせた音（地面は、地面に着いたときに鳴らす）
+  result(res) {
+    if (!res || res.part === 'ground') return;
+    this.play(SOUND_OF[res.part], res.part === 'eye' ? CFG.reactTier[res.stage] : 0);
+  },
+
+  // ---- 落下中の風切り音（高い段階ほど大きく、落ちるほど強く）----
+  windStart() {
+    if (!this.ctx || this.windNode) return;
+    try {
+      const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = this.noiseBuf; s.loop = true; f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.value = 500; g.gain.value = 0.0001;
+      s.connect(f); f.connect(g); g.connect(this.master); s.start();
+      this.windNode = { s, f, g };
+    } catch (_) { this.windNode = null; }
+  },
+  // k：0〜1（段階と落ちた割合で決める）
+  windSet(k) {
+    const w = this.windNode; if (!w) return;
+    try { const t = this.now(); w.g.gain.setTargetAtTime(Math.min(0.18, 0.015 + 0.16 * k * k), t, 0.05); w.f.frequency.setTargetAtTime(350 + 2200 * k, t, 0.05); } catch (_) {}
+  },
+  windStop() {
+    const w = this.windNode; if (!w) return;
+    this.windNode = null;
+    try { const t = this.now(); w.g.gain.setTargetAtTime(0.0001, t, 0.04); w.s.stop(t + 0.3); } catch (_) {}
+  },
+};
+// 風切り音の大きさ 0〜1：高い段階ほど強く、落ちるほど強くなる
+function windLevel(stage, p) { return clamp((0.25 + 0.75 * stage / LAST) * (0.3 + 0.7 * p), 0, 1); }
 // ===== 操作・ループ・表示 =====
 let last = 0, activePointer = null, downX = 0, resKey = -1;
 
@@ -999,6 +1306,7 @@ function bindUI() {
   // 画面のどこでも：置く→（左右にドラッグ）→離すと 1 滴。指ごとではなく最初の 1 本だけ見る
   cv.addEventListener('pointerdown', e => {
     e.preventDefault();
+    Snd.init();   // 最初のタップで音を始める
     if (activePointer !== null) return;
     activePointer = e.pointerId; downX = e.clientX;
     try { cv.setPointerCapture(e.pointerId); } catch (_) {}
@@ -1020,6 +1328,7 @@ function bindUI() {
 
   window.addEventListener('keydown', e => {
     if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.preventDefault();
+    if (e.key === ' ' || e.key === 'Enter' || e.key.startsWith('Arrow')) Snd.init();
     Game.onKey(e, true);
   });
   window.addEventListener('keyup', e => Game.onKey(e, false));
@@ -1052,8 +1361,9 @@ function updateHud() {
   if (m === 'result' && Game.result) {
     if (resKey !== Game.tries) {
       resKey = Game.tries;
-      const r = Game.result, msg = CFG.msgs[r.part];
+      const r = Game.result, win = r.kind === 'success', msg = win ? reactionFor(r.stage).msg : CFG.msgs[r.part];
       $('resBig').textContent = msg[0]; $('resSub').textContent = msg[1];
+      $('resBig').style.fontSize = Math.min(win ? 17 + 1.4 * reactionFor(r.stage).tier : 17, 88 / msg[0].length) + 'cqw';   // 高い段階ほど大きく。文字数が多くても枠に収める
       res.classList.remove('on', 'win', 'lose'); void res.offsetWidth;
       res.classList.add('on', r.kind === 'success' ? 'win' : 'lose');
     }
@@ -1063,18 +1373,42 @@ function updateHud() {
   $('again').classList.toggle('on', Game.canRetry());
 }
 
+// 段階の一覧：着いたことのない段階は「？？？」
+function fillChips() {
+  let h = '';
+  for (let i = 0; i < CFG.levels.length; i++) {
+    const lab = stageLabel(i, Game.rec.seenMax);
+    const cls = 'chip' + (lab.seen ? ' on' : '') + (i <= Game.reached ? ' ok' : '') + (i === Game.stage && !Game.allClear ? ' cur' : '');
+    h += '<div class="' + cls + '"><i>' + (i + 1) + '</i><b>' + lab.height + '</b></div>';
+  }
+  $('ovC').innerHTML = h;
+}
+
 function fillOver() {
+  fillChips();
   const L = CFG.levels, r = Game.reached;
   if (Game.allClear) { $('ovH').textContent = '全クリア！'; $('ovB').textContent = L[LAST].height; $('ovN').textContent = L[LAST].name + 'から'; $('ovS').textContent = '目薬を差した'; }
   else if (r >= 0) { $('ovH').textContent = 'ここまで入った'; $('ovB').textContent = L[r].height; $('ovN').textContent = L[r].name; $('ovS').textContent = '次の「' + L[Game.stage].name + '」で外れた'; }
   else { $('ovH').textContent = 'おしい！'; $('ovB').textContent = '0m'; $('ovN').textContent = L[Game.stage].name; $('ovS').textContent = 'で外れた'; }
 }
 
+// ゲームの中の出来事に合わせて、音を鳴らす
+function handleEvents() {
+  for (const e of Game.events) {
+    if (e.type === 'drop') { Snd.play('drop'); Snd.windStart(); }
+    else if (e.type === 'result') { Snd.windStop(); Snd.result(Game.result); }
+    else if (e.type === 'ground') Snd.play('potata');
+    else if (e.type === 'next') Snd.play('stageup');
+  }
+  Game.events.length = 0;
+  if (Game.mode === 'fall') Snd.windSet(windLevel(Game.stage, Game.progress())); else if (Snd.windNode) Snd.windStop();
+}
+
 function frame(ts) {
   const dt = last ? Math.min((ts - last) / 1000, 0.1) : 0;
   last = ts;
   Game.step(dt * Game.slowFactor());   // 高い段階で顔に近づいたら、スローモーション
-  Game.events.length = 0;
+  handleEvents();
   updateHud();
   render();
   requestAnimationFrame(frame);
@@ -1084,6 +1418,7 @@ function frame(ts) {
   const m = /[?&]stage=(\d+)/.exec(location.search);
   if (m) CFG.startStage = clamp(parseInt(m[1], 10) - 1, 0, LAST);
 })();
+Game.useStorage = true; Game.rec = Rec.load();   // 到達した段階の記録（使えない環境ではその場かぎり）
 Game.reset();
 resize();
 bindUI();

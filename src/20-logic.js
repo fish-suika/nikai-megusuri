@@ -10,58 +10,29 @@ function windAt(t, lv) {
 function faceXAt(t, lv) {
   return CFG.faceBase + lv.swayA1 * Math.sin(lv.swayW1 * t + CFG.swayP1) + lv.swayA2 * Math.sin(lv.swayW2 * t + CFG.swayP2);
 }
+// 目の中心の横の速さ（単位/秒）。足取りの見た目に使う
+function faceVelAt(t, lv) {
+  return lv.swayA1 * lv.swayW1 * Math.cos(lv.swayW1 * t + CFG.swayP1) + lv.swayA2 * lv.swayW2 * Math.cos(lv.swayW2 * t + CFG.swayP2);
+}
+// 向きを変える一瞬（ほぼ止まる）の踏ん張り 0〜1
+function braceAt(t, lv) { return clamp(1 - Math.abs(faceVelAt(t, lv)) / CFG.braceV, 0, 1); }
+// 足取り：動いた距離に合わせて、左右の足が交互に上がる（速いほど高く・細かく）。止まれば足は地面につく
+function stepOf(t, lv) {
+  const v = faceVelAt(t, lv), mv = clamp(Math.abs(v) / CFG.stepV, 0, 1), s = Math.sin(Math.PI * faceXAt(t, lv) / CFG.stride);
+  return { v, mv, l: Math.max(0, s) * CFG.stepAmp * mv, r: Math.max(0, -s) * CFG.stepAmp * mv, brace: braceAt(t, lv) };
+}
+// 「オーライ」の吹き出し 0〜1（狙う画面が始まってからの秒数 ts で、ときどき出る）
+function oraiAt(ts) {
+  const k = ts - CFG.oraiFirst;
+  if (k < 0) return 0;
+  const ph = k % CFG.oraiEvery;
+  if (ph >= CFG.oraiShow) return 0;
+  return Math.min(1, ph / 0.15, (CFG.oraiShow - ph) / 0.25);
+}
 // 目の中心からの横の距離 → 当たった場所（顔の外は地面）
 function partAt(rel) {
   for (const p of CFG.faceParts) if (rel >= p.from && rel < p.to) return p.id;
   return 'ground';
-}
-
-// ---- まばたき（段階が始まってからの時刻 ts で決まる。乱数は段階ごとのシード付きで、毎回同じ）----
-function mulberry32(a) {
-  return function () {
-    a |= 0; a = a + 0x6D2B79F5 | 0;
-    let t = Math.imul(a ^ a >>> 15, 1 | a);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-const _blinkCache = {};
-// まばたきの予定表 [{ w：予兆の始まり, c：閉じる, o：開く }]。upto 秒まで作る
-function blinkSchedule(idx, upto) {
-  const lv = CFG.levels[idx], b = lv.blink;
-  if (!b) return [];
-  let c = _blinkCache[idx];
-  if (!c) c = _blinkCache[idx] = { list: [], rnd: mulberry32(CFG.blinkSeed + idx * 7919) };
-  const L = c.list;
-  while (!L.length || L[L.length - 1].o < upto) {
-    const cl = (L.length ? L[L.length - 1].o : 0) + b.gMin + c.rnd() * (b.gMax - b.gMin);
-    L.push({ w: cl - b.warn, c: cl, o: cl + b.close });
-  }
-  return L;
-}
-// ts のまばたきの様子：'open'（開いている）/ 'warn'（予兆。目がしょぼしょぼ）/ 'closed'（閉じている）
-function blinkState(ts, idx) {
-  if (!CFG.levels[idx].blink || ts < 0) return 'open';
-  const L = blinkSchedule(idx, ts + 30);
-  let lo = 0, hi = L.length - 1;
-  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (L[m].w <= ts) lo = m; else hi = m - 1; }
-  const e = L[lo];
-  if (ts >= e.c && ts < e.o) return 'closed';
-  if (ts >= e.w && ts < e.c) return 'warn';
-  return 'open';
-}
-// まぶたの閉じ具合 0（全開）〜 1（閉じている）。予兆の間は半分くらい閉じてしょぼしょぼ。絵のための値
-function lidAt(ts, idx) {
-  const b = CFG.levels[idx].blink;
-  if (!b || ts < 0) return 0;
-  const L = blinkSchedule(idx, ts + 30);
-  let lo = 0, hi = L.length - 1;
-  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (L[m].w <= ts) lo = m; else hi = m - 1; }
-  const e = L[lo];
-  if (ts >= e.c && ts < e.o) return 1;
-  if (ts >= e.w && ts < e.c) { const k = (ts - e.w) / b.warn; return 0.2 + 0.25 * Math.min(1, k * 2) + 0.12 * Math.sin(ts * 18) * Math.min(1, k * 3); }
-  if (ts >= e.o && ts < e.o + 0.12) return 1 - (ts - e.o) / 0.12;
-  return 0;
 }
 
 // ---- 滴 ----
@@ -106,6 +77,49 @@ function fmtDist(m) {
   return Math.round(km).toLocaleString('en-US') + 'km';
 }
 
+// ---- 反応・音・見た目 ----
+// 成功の反応の長さ（秒）。高い段階ほど少し長いが、最大でも reactSuccessMax 以内
+function reactSecs(kind, stage) {
+  return kind === 'success' ? Math.min(CFG.reactSuccessMax, CFG.reactSuccessBase + CFG.reactSuccessGain * CFG.reactAmp[stage]) : CFG.reactFail;
+}
+// 成功の反応の中身（段階が上がるほど大きくなる）
+function reactionFor(stage) {
+  const amp = CFG.reactAmp[stage], tier = CFG.reactTier[stage];
+  return { amp, tier, hop: 2 + amp * (CFG.reactHopMax - 2), spin: CFG.reactSpin[stage], stars: Math.round(amp * 18), steam: tier >= 2, secs: reactSecs('success', stage), msg: CFG.successMsgs[tier] };
+}
+// 滴が大気圏で光る強さ 0〜1（heat の段階だけ。落ちる割合 p の途中でいちばん強い）
+function heatAt(p, lv) {
+  if (!lv.heat || p <= CFG.heatFrom || p >= CFG.heatTo) return 0;
+  return Math.sin(Math.PI * (p - CFG.heatFrom) / (CFG.heatTo - CFG.heatFrom));
+}
+// 結果 → 鳴らす音の名前（地面はあとで着いたときに鳴らす）
+const SOUND_OF = { eye: 'success', forehead: 'pechi', nose: 'sneeze', cheek: 'peta', ground: 'potata' };
+
+// ---- 記録（到達した段階。localStorage が使えない環境でも落ちない）----
+const Rec = {
+  KEY: 'nikai-megusuri-rec-v1',
+  store() { try { return (typeof window !== 'undefined' && window.localStorage) || null; } catch (_) { return null; } },
+  // { seenMax：いままでに着いた最も高い段階（0 始まり。なければ −1）, best：入れた段階の数の最高 }
+  load(st) {
+    const d = { seenMax: -1, best: 0 };
+    try {
+      const s = st === undefined ? this.store() : st;
+      const o = s ? JSON.parse(s.getItem(this.KEY)) : null;
+      if (o && Number.isInteger(o.seenMax)) d.seenMax = clamp(o.seenMax, -1, LAST);
+      if (o && Number.isInteger(o.best)) d.best = clamp(o.best, 0, LAST + 1);
+    } catch (_) {}
+    return d;
+  },
+  save(d, st) {
+    try { const s = st === undefined ? this.store() : st; if (!s) return false; s.setItem(this.KEY, JSON.stringify(d)); return true; } catch (_) { return false; }
+  },
+};
+// 段階 i の表示：まだ着いていない段階は「？？？」
+function stageLabel(i, seenMax) {
+  const seen = i <= seenMax;
+  return { seen, height: seen ? CFG.levels[i].height : '？？？', name: seen ? CFG.levels[i].name : '？？？' };
+}
+
 // キー入力：スペース・Enter（押しっぱなしの連続入力は除く）と ← →
 function acceptKey(e) {
   if (e.repeat) return false;
@@ -118,6 +132,7 @@ const Game = {
   dropperX: CFG.dropStartX, holding: false, grabX: CFG.dropStartX, keys: { left: false, right: false },
   drop: null, result: null, resultT: 0, overT: 0, tries: 0, wins: 0,
   cleared: 0, reached: -1, allClear: false,   // この挑戦で入れた段階の数／最後に入れた段階／全部入れたか
+  rec: { seenMax: -1, best: 0 }, useStorage: false,   // いままでの記録。useStorage のときだけ localStorage に保存（検証ページは保存しない）
   events: [],
 
   reset() {
@@ -134,8 +149,8 @@ const Game = {
   wind(t) { return windAt(t === undefined ? this.t : t, this.lv()); },
   faceX(t) { return faceXAt(t === undefined ? this.t : t, this.lv()); },
   stageTime(t) { return (t === undefined ? this.t : t) - this.stageT0; },   // この段階が始まってからの秒数
-  blink(t) { return blinkState(this.stageTime(t), this.stage); },
-  lid(t) { return lidAt(this.stageTime(t), this.stage); },
+  // 「オーライ」の吹き出し：狙っている間だけ（滴を離したあとは出さない）
+  orai(t) { return this.mode === 'aim' ? oraiAt(this.stageTime(t)) : 0; },
   // 落ちた割合 0〜1
   progress() {
     const d = this.drop; if (!d) return 0;
@@ -150,9 +165,14 @@ const Game = {
   canSkip() { return this.mode === 'result' && this.resultT >= CFG.retryWait; },
   canRetry() { return this.mode === 'over' && this.overT >= CFG.retryWait; },
 
+  // その段階に着いた（記録に残す。着いたことのない段階は「？？？」のまま）
+  arrive() {
+    if (this.stage > this.rec.seenMax) { this.rec.seenMax = this.stage; if (this.useStorage) Rec.save(this.rec); }
+  },
+
   begin() {
     if (this.mode !== 'title') return;
-    this.mode = 'aim'; this.holding = false; this.stageT0 = this.t;
+    this.mode = 'aim'; this.holding = false; this.stageT0 = this.t; this.arrive();
     this.events.push({ type: 'begin', stage: this.stage });
   },
 
@@ -160,7 +180,7 @@ const Game = {
   retry() {
     if (!this.canRetry()) return false;
     this.mode = 'aim'; this.holding = false; this.stageT0 = this.t;
-    this.stage = clamp(CFG.startStage | 0, 0, LAST);
+    this.stage = clamp(CFG.startStage | 0, 0, LAST); this.arrive();
     this.drop = null; this.result = null; this.resultT = 0; this.overT = 0;
     this.cleared = 0; this.reached = -1; this.allClear = false;
     this.events.push({ type: 'retry', stage: this.stage });
@@ -173,7 +193,7 @@ const Game = {
     const ok = this.result.kind === 'success';
     this.holding = false;
     if (ok && this.stage < LAST) {
-      this.drop = null; this.result = null; this.resultT = 0; this.stage++; this.mode = 'aim'; this.stageT0 = this.t;
+      this.drop = null; this.result = null; this.resultT = 0; this.stage++; this.mode = 'aim'; this.stageT0 = this.t; this.arrive();
       this.events.push({ type: 'next', stage: this.stage });
     } else {
       this.mode = 'over'; this.overT = 0; this.allClear = ok;
@@ -258,13 +278,12 @@ const Game = {
         const f = (CFG.faceY - d.py) / (d.y - d.py);
         const hx = d.px + (d.x - d.px) * f, tc = this.t + f * h;
         const fx = faceXAt(tc, lv), rel = hx - fx;
-        let part = partAt(rel);
-        if (part === 'eye' && blinkState(tc - this.stageT0, this.stage) === 'closed') part = 'lid';   // 目を閉じた瞬間：まぶたに弾かれる
+        const part = partAt(rel);   // 目はずっと開いている（まばたきはない）
         const ok = part === 'eye';
         d.judged = true; d.x = hx; d.y = CFG.faceY;
         this.result = { kind: ok ? 'success' : 'fail', part, rel, x: hx, faceX: fx, t: tc, fall: tc - d.t0, stage: this.stage };
         this.tries++;
-        if (ok) { this.wins++; this.cleared = this.stage + 1; this.reached = this.stage; }
+        if (ok) { this.wins++; this.cleared = this.stage + 1; this.reached = this.stage; if (this.cleared > this.rec.best) { this.rec.best = this.cleared; if (this.useStorage) Rec.save(this.rec); } }
         this.mode = 'result'; this.resultT = 0;
         if (part !== 'ground') d.done = true;
         this.events.push({ type: 'result', kind: this.result.kind, part, stage: this.stage });
@@ -275,7 +294,7 @@ const Game = {
     } else if (d && d.landT >= 0) d.landT += h;
     if (this.mode === 'result') {
       this.resultT += h;
-      if (this.resultT >= (this.result.kind === 'success' ? CFG.reactSuccess : CFG.reactFail) - 1e-9) this.advance();
+      if (this.resultT >= reactSecs(this.result.kind, this.result.stage) - 1e-9) this.advance();
     } else if (this.mode === 'over') this.overT += h;
     this.t += h;
   },

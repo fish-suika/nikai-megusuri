@@ -3,6 +3,7 @@
   const m = /[?&]stage=(\d+)/.exec(location.search);
   if (m) CFG.startStage = clamp(parseInt(m[1], 10) - 1, 0, LAST);
 })();
+Game.useStorage = true; Game.rec = Rec.load();   // 到達した段階の記録（使えない環境ではその場かぎり）
 Game.reset();
 resize();
 bindUI();

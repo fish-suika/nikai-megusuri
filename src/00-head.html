@@ -34,8 +34,13 @@ body{display:flex;align-items:center;justify-content:center}
 
 /* 結果の大きな文字 */
 #res{position:absolute;left:0;right:0;top:76cqw;text-align:center;opacity:0;pointer-events:none}
-#res.on{animation:resin .35s cubic-bezier(.3,1.6,.5,1) forwards}
-@keyframes resin{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}
+/* 成功：ぽんと大きく弾んで落ち着く／失敗：上からぺちっと落ちて、ぷるっと震える */
+#res.win.on{animation:pop .55s cubic-bezier(.25,1.4,.45,1) forwards}
+@keyframes pop{0%{opacity:0;transform:scale(.2) rotate(-7deg)}50%{opacity:1;transform:scale(1.28) rotate(3deg)}72%{transform:scale(.93) rotate(-1.5deg)}88%{transform:scale(1.04) rotate(.5deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
+#res.lose.on{animation:plop .5s ease-out forwards}
+@keyframes plop{0%{opacity:0;transform:translateY(-4cqw) scale(1.35)}28%{opacity:1;transform:translateY(1.2cqw) scale(.94)}46%{transform:translateX(-1.4cqw)}62%{transform:translateX(1.4cqw)}78%{transform:translateX(-.7cqw)}100%{opacity:1;transform:none}}
+#res.win.on .sub{animation:subin .4s .22s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes subin{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
 #res .big{display:block;font-weight:900;font-size:17cqw;line-height:1.1;color:#fff;white-space:nowrap;
   -webkit-text-stroke:2cqw #7a1f1a;paint-order:stroke fill;text-shadow:0 1.4cqw 0 #7a1f1a}
 #res .sub{display:inline-block;margin-top:1.6cqw;font-weight:900;font-size:6cqw;white-space:nowrap;color:#fff;
@@ -55,6 +60,13 @@ body{display:flex;align-items:center;justify-content:center}
 #over .on2{font-size:6cqw;font-weight:900;color:#2b2b3a;white-space:nowrap}
 #over .os{margin-top:2.4cqw;font-size:4.2cqw;font-weight:bold;color:#5a6a8a}
 #over.clear{background:#fff7c8}
+#over .chips{display:grid;grid-template-columns:repeat(5,1fr);gap:1.2cqw;margin-top:3cqw}
+#over .chip{border-radius:1.6cqw;padding:1cqw 0 1.2cqw;background:#e6eaf3;color:#a6b0c6;line-height:1.15;white-space:nowrap;overflow:hidden}
+#over .chip i{display:block;font-style:normal;font-size:2.2cqw;font-weight:bold}
+#over .chip b{display:block;font-size:3cqw;font-weight:900}
+#over .chip.on{background:#fff;color:#2b2b3a;box-shadow:inset 0 0 0 .35cqw #c9d2e6}
+#over .chip.ok{background:#ffe9a6;color:#7a4a10;box-shadow:inset 0 0 0 .35cqw #e0a63a}
+#over .chip.cur{box-shadow:inset 0 0 0 .6cqw #c8321f}
 
 /* タイトル（上に題字、下に「はじめる」。真ん中は風にゆれる旗と下の人を見せる） */
 #title{position:absolute;inset:0;z-index:20}
@@ -81,7 +93,7 @@ body{display:flex;align-items:center;justify-content:center}
   <div id="lvl"><b id="lvH">6m</b><span id="lvN">二階の窓</span><i id="lvS">1 / 10</i></div>
   <div id="rem"></div>
   <div id="res"><span class="big" id="resBig"></span><span class="sub" id="resSub"></span></div>
-  <div id="over"><div class="oh" id="ovH"></div><div class="ob" id="ovB"></div><div class="on2" id="ovN"></div><div class="os" id="ovS"></div></div>
+  <div id="over"><div class="oh" id="ovH"></div><div class="ob" id="ovB"></div><div class="on2" id="ovN"></div><div class="os" id="ovS"></div><div class="chips" id="ovC"></div></div>
   <div id="again"><span>もう一回</span></div>
   <div id="title">
     <div class="tt">

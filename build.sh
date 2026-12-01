@@ -7,6 +7,7 @@ cat src/00-head.html \
     src/20-logic.js \
     src/40-render.js \
     src/42-art.js \
+    src/50-audio.js \
     src/60-ui.js \
     src/90-boot.js \
     src/99-tail.html > nikai-megusuri.html
@@ -16,6 +17,7 @@ cp nikai-megusuri.html index.html   # GitHub Pages はルートの index.html �
 cat src/verify-head.html \
     src/10-config.js \
     src/20-logic.js \
+    src/50-audio.js \
     src/verify-tests.js \
     src/99-tail.html > verify.html
 

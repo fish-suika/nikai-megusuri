@@ -389,13 +389,15 @@ function renderTall(tv, lv) {
   }
   // 落ちている間と、結果：滴を追って下へ → 下の人の場面が上がってくる → 顔のアップ
   const p = m === 'fall' ? Game.progress() : 1, c = camFor(p), d = Game.drop;
-  const k = clamp(Math.pow(p, 0.8), 0, 1);
+  // 空の色：宇宙の段階は、星空 → 大気圏 → 昼の空 → 地上へ、はっきり変わっていく
+  const k = SPACE[id] ? ease(clamp((p - 0.1) / 0.65, 0, 1)) : clamp(Math.pow(p, 0.8), 0, 1);
+  const heat = heatAt(p, lv);
   fillScreen(mixc(skyU[0], SKY_LOW[0], k), mixc(skyU[1], SKY_LOW[1], k));
   setCam(1, 0, 0, 0, 0);
   const fx = Game.faceX(tv);
   if (c.q < 1) {
     const ys = -(150 * c.scroll + 300 * c.e);
-    if (SPACE[id]) drawStars(1 - k, ys, tv); else drawCloudLayer(tv, ys * 1.6, 0.6);
+    if (SPACE[id]) { drawStars(1 - k, ys, tv); drawCloudLayer(tv, ys * 1.6, 0.6 * clamp((p - 0.35) / 0.35, 0, 1)); } else drawCloudLayer(tv, ys * 1.6, 0.6);
     drawUpper(id, ys, tv, k);
     cx.save(); cx.translate(0, ys); drawRig(lv, tv); cx.restore();
   }
@@ -405,12 +407,42 @@ function renderTall(tv, lv) {
     lowerScene(tv, true);
   }
   setCam(1, 0, 0, 0, 0);
+  if (heat > 0.02 && m === 'fall') {   // 大気圏のまぶしさ：画面の下から赤くそまる
+    cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const g = cx.createLinearGradient(0, H, 0, H * 0.25); g.addColorStop(0, 'rgba(255,110,40,' + (0.55 * heat).toFixed(2) + ')'); g.addColorStop(1, 'rgba(255,80,30,0)');
+    cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+    setCam(1, 0, 0, 0, 0);
+  }
   if (m === 'fall' && d && !d.judged) {
     const cxk = lerp(50, fx, c.e), sx = 50 + (d.x - cxk) * c.zoom, sy = lerp(lv.dropY0 + 2, 118, c.q);
     drawSpeedLines(tv, clamp(p * 3, 0, 1) * (1 - c.e * 0.85) * (0.4 + 0.6 * idx / LAST));
     setCam(1, 0, 0, 0, 0);
-    drawDrop(sx, sy, 1.25 * (1 + (c.zoom - 1) * 0.9));
+    const dr = 1.25 * (1 + (c.zoom - 1) * 0.9);
+    if (heat > 0.02) drawFireball(sx, sy, dr, heat, tv, d.vx);   // 大気圏で赤く光って、尾を引く
+    else drawDrop(sx, sy, dr);
   }
+}
+
+// 大気圏で赤く光る滴（先が白く熱く、後ろに尾を引く）
+function drawFireball(x, y, r, heat, tv, vx) {
+  const lean = clamp(-vx * 0.04, -1.2, 1.2), L = (14 + 34 * heat) * (r / 1.25) * 0.8, N = 10;
+  const passes = [['rgba(255,60,25,0.55)', 1.0], ['rgba(255,150,40,0.8)', 0.62], ['rgba(255,245,190,0.95)', 0.3]];
+  for (const [col, wk] of passes) {
+    cx.fillStyle = col; cx.beginPath();
+    const side = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, w = r * 1.9 * wk * (1 - t) * (0.7 + 0.3 * heat), px = x + lean * t * L * 0.5 + Math.sin(tv * 26 + t * 9) * 0.9 * t * heat, py = y - r * 0.4 - t * L;
+      side.push([px, py, w]);
+    }
+    cx.moveTo(side[0][0] - side[0][2], side[0][1]);
+    for (const q of side) cx.lineTo(q[0] - q[2], q[1]);
+    for (let i = N; i >= 0; i--) cx.lineTo(side[i][0] + side[i][2], side[i][1]);
+    cx.closePath(); cx.fill();
+  }
+  const g = cx.createRadialGradient(x, y, 0, x, y, r * 4.5 * (0.6 + 0.4 * heat));
+  g.addColorStop(0, 'rgba(255,250,200,' + (0.9 * heat).toFixed(2) + ')'); g.addColorStop(0.35, 'rgba(255,120,40,' + (0.6 * heat).toFixed(2) + ')'); g.addColorStop(1, 'rgba(255,60,20,0)');
+  cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r * 4.5, 0, 6.3); cx.fill();
+  cx.fillStyle = '#fff6c8'; cx.beginPath(); cx.arc(x, y, r * 1.05, 0, 6.3); cx.fill();   // 白熱した滴
 }
 
 function render() {

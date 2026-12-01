@@ -6,7 +6,7 @@ const el = () => ({ className: '', textContent: '', appendChild(c) { lines.push(
 const out = el();
 const document = { getElementById: () => out, createElement: () => el() };
 const window = {};
-const code = ['10-config.js', '20-logic.js', 'verify-tests.js'].map(src).join('\n');
+const code = ['10-config.js', '20-logic.js', '50-audio.js', 'verify-tests.js'].map(src).join('\n');
 new Function('document', 'window', code)(document, window);
 for (const l of lines) console.log(l.textContent);
 process.exit(window.__verifyFail ? 1 : 0);
