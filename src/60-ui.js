@@ -44,7 +44,16 @@ function updateHud() {
   const m = Game.mode, lv = Game.lv();
   $('title').classList.toggle('hide', m !== 'title');
   $('lvl').classList.toggle('on', m !== 'title');
-  $('lvH').textContent = lv.height; $('lvN').textContent = lv.name;
+  $('lvH').textContent = lv.height; $('lvN').textContent = lv.name; $('lvS').textContent = (Game.stage + 1) + ' / ' + CFG.levels.length;
+  // 落下中は「あと◯◯」が減っていく
+  const rem = $('rem');
+  rem.classList.toggle('on', m === 'fall');
+  if (m === 'fall') rem.textContent = 'あと ' + fmtDist(lv.meters * (1 - Game.progress()));
+  // 結果の画面（仮）
+  const ov = $('over');
+  if (m === 'over' && !ov.classList.contains('on')) fillOver();
+  ov.classList.toggle('on', m === 'over');
+  ov.classList.toggle('clear', Game.allClear);
   const res = $('res');
   if (m === 'result' && Game.result) {
     if (resKey !== Game.tries) {
@@ -60,10 +69,17 @@ function updateHud() {
   $('again').classList.toggle('on', Game.canRetry());
 }
 
+function fillOver() {
+  const L = CFG.levels, r = Game.reached;
+  if (Game.allClear) { $('ovH').textContent = '全クリア！'; $('ovB').textContent = L[LAST].height; $('ovN').textContent = L[LAST].name + 'から'; $('ovS').textContent = '目薬を差した'; }
+  else if (r >= 0) { $('ovH').textContent = 'ここまで入った'; $('ovB').textContent = L[r].height; $('ovN').textContent = L[r].name; $('ovS').textContent = '次の「' + L[Game.stage].name + '」で外れた'; }
+  else { $('ovH').textContent = 'おしい！'; $('ovB').textContent = '0m'; $('ovN').textContent = L[Game.stage].name; $('ovS').textContent = 'で外れた'; }
+}
+
 function frame(ts) {
   const dt = last ? Math.min((ts - last) / 1000, 0.1) : 0;
   last = ts;
-  Game.step(dt);
+  Game.step(dt * Game.slowFactor());   // 高い段階で顔に近づいたら、スローモーション
   Game.events.length = 0;
   updateHud();
   render();

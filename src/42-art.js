@@ -2,17 +2,22 @@
 function drawPerson(tv) {
   const fx = Game.faceX(tv), res = Game.result, rt = Game.resultT, part = res ? res.part : '';
   const fy = CFG.faceY;
-  const inResult = Game.mode === 'result' && res;
+  const inResult = (Game.mode === 'result' || Game.mode === 'over') && res;   // 結果の画面でも、最後の反応のまま
   // 反応で体が動く
   let ox = 0, oy = 0;
   if (inResult) {
-    if (part === 'eye') { oy = -0.9 * Math.abs(Math.sin(rt * 14)) * Math.exp(-rt * 2.5); ox = Math.sin(rt * 55) * 0.5 * Math.exp(-rt * 3); }
+    if (part === 'lid') oy = 1.2 * Math.sin(clamp(rt / 0.2, 0, 1) * Math.PI);
+    else if (part === 'eye') { oy = -0.9 * Math.abs(Math.sin(rt * 14)) * Math.exp(-rt * 2.5); ox = Math.sin(rt * 55) * 0.5 * Math.exp(-rt * 3); }
     else if (part === 'forehead') oy = 1.6 * Math.sin(clamp(rt / 0.25, 0, 1) * Math.PI);
     else if (part === 'nose') oy = -2.2 * Math.sin(clamp(rt / 0.3, 0, 1) * Math.PI) * (rt > 0.12 ? 1 : 0.4);
     else if (part === 'cheek') ox = Math.sin(rt * 40) * 0.9 * Math.exp(-rt * 4);
   }
-  const closed = inResult && (part === 'eye' || (part === 'nose' && rt > 0.1));
-  const worry = inResult && part !== 'eye';
+  // まぶた：結果の反応があるときはそれに従い、そうでなければ、まばたき（予兆でしょぼしょぼ→閉じる）
+  let lid = inResult ? ((part === 'eye' || part === 'lid' || (part === 'nose' && rt > 0.1)) ? 1 : 0) : Game.lid(tv);
+  if (inResult && lid === 0 && part !== 'ground' && part !== 'forehead' && part !== 'cheek') lid = Game.lid(tv);
+  const closed = lid > 0.95;
+  const squint = !inResult && lid > 0.05 && lid < 0.95;   // 予兆：目がしょぼしょぼ
+  const worry = (inResult && part !== 'eye') || squint;
   // 落ちてくる滴を見て、目が少し大きくなる
   let wide = 1;
   if (Game.mode === 'fall' && Game.drop) wide = 1 + 0.18 * clamp((Game.drop.y - CFG.dropY0) / (CFG.faceY - CFG.dropY0), 0, 1);
@@ -60,11 +65,13 @@ function drawPerson(tv) {
     cx.lineWidth = 0.7;
     for (const lx of [-3.6, 0, 3.6]) { cx.beginPath(); cx.moveTo(lx, fy + 1.9); cx.lineTo(lx * 1.25, fy + 3.6); cx.stroke(); }
   } else {
+    const ry = Math.max(0.7, 3.3 * wide * (1 - lid * 1.4)), cy = fy + 1.4 + (3.3 * wide - ry) * 0.25;   // しょぼしょぼ：細く、ゆれる
     cx.fillStyle = '#fff'; cx.strokeStyle = '#2b2b3a'; cx.lineWidth = 0.7;
-    cx.beginPath(); cx.ellipse(0, fy + 1.4, eh, 3.3 * wide, 0, 0, 6.3); cx.fill(); cx.stroke();
-    cx.fillStyle = '#5a3a22'; cx.beginPath(); cx.arc(0, fy + 1.2, 2.5 * Math.min(wide, 1.1), 0, 6.3); cx.fill();
-    cx.fillStyle = '#1b1b24'; cx.beginPath(); cx.arc(0, fy + 1.2, 1.3, 0, 6.3); cx.fill();
-    cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(-0.8, fy + 0.5, 0.6, 0, 6.3); cx.fill();
+    cx.beginPath(); cx.ellipse(0, cy, eh, ry, 0, 0, 6.3); cx.fill(); cx.stroke();
+    const ir = Math.min(2.5 * Math.min(wide, 1.1), ry * 0.95);
+    cx.fillStyle = '#5a3a22'; cx.beginPath(); cx.arc(0, cy - 0.2, ir, 0, 6.3); cx.fill();
+    cx.fillStyle = '#1b1b24'; cx.beginPath(); cx.arc(0, cy - 0.2, ir * 0.52, 0, 6.3); cx.fill();
+    if (!squint) { cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(-0.8, cy - 0.9, 0.6, 0, 6.3); cx.fill(); }
     cx.strokeStyle = '#2b2b3a'; cx.lineWidth = 0.7;                                // 上まつげ
     for (const lx of [-4, 0, 4]) { cx.beginPath(); cx.moveTo(lx, fy - 0.8); cx.lineTo(lx * 1.2, fy - 2.6); cx.stroke(); }
   }
@@ -96,7 +103,7 @@ function drawReaction(part, rt, fy) {
       for (let i = 0; i < 6; i++) { const a = -0.5 - i * 0.28, r = 3 + (rt - 0.1) * 26; cx.beginPath(); cx.arc(11 + Math.cos(a) * r, fy - 3 + Math.sin(a) * r, 0.5 + (i % 2) * 0.3, 0, 6.3); cx.fill(); }
       cx.globalAlpha = 1;
     }
-  } else if (part === 'forehead' || part === 'cheek' || part === 'ground') {
+  } else if (part === 'forehead' || part === 'cheek' || part === 'ground' || part === 'lid') {
     // 汗
     const sx = part === 'cheek' ? 8 : -17, k = clamp(rt / 0.5, 0, 1);
     cx.fillStyle = '#8fd0ff'; cx.strokeStyle = '#1f5fb0'; cx.lineWidth = 0.3;

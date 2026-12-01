@@ -26,9 +26,14 @@ body{display:flex;align-items:center;justify-content:center}
 #lvl.on{opacity:1}
 #lvl b{display:block;font-size:9cqw}
 #lvl span{font-size:4.2cqw;white-space:nowrap}
+#lvl i{display:block;font-style:normal;font-size:3.4cqw;font-weight:bold;white-space:nowrap}
+/* 落下中の「あと◯◯」 */
+#rem{position:absolute;right:4cqw;top:25cqw;font-weight:900;font-size:6.4cqw;color:#fff;white-space:nowrap;font-variant-numeric:tabular-nums;
+  -webkit-text-stroke:1.1cqw #3a6a9a;paint-order:stroke fill;text-shadow:0 .7cqw 0 #3a6a9a;opacity:0}
+#rem.on{opacity:1}
 
 /* 結果の大きな文字 */
-#res{position:absolute;left:0;right:0;top:84cqw;text-align:center;opacity:0;pointer-events:none}
+#res{position:absolute;left:0;right:0;top:76cqw;text-align:center;opacity:0;pointer-events:none}
 #res.on{animation:resin .35s cubic-bezier(.3,1.6,.5,1) forwards}
 @keyframes resin{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}
 #res .big{display:block;font-weight:900;font-size:17cqw;line-height:1.1;color:#fff;white-space:nowrap;
@@ -39,6 +44,17 @@ body{display:flex;align-items:center;justify-content:center}
 #res.win .sub{-webkit-text-stroke-color:#c8321f}
 #res.lose .big{color:#fff;-webkit-text-stroke-color:#3a4a7a;text-shadow:0 1.4cqw 0 #3a4a7a}
 #res.lose .sub{-webkit-text-stroke-color:#3a4a7a}
+
+/* 結果の画面（失敗・全クリア。仮の表示） */
+#over{position:absolute;left:8cqw;right:8cqw;top:24cqw;text-align:center;padding:5cqw 4cqw 5.4cqw;border-radius:5cqw;
+  background:#fffffff0;box-shadow:0 1.4cqw 0 #3a6a9a,0 2.6cqw 5cqw #0004;opacity:0;visibility:hidden;transform:translateY(4cqw);
+  transition:opacity .25s,transform .35s cubic-bezier(.2,1.25,.4,1),visibility 0s .25s}
+#over.on{opacity:1;visibility:visible;transform:none;transition:opacity .25s,transform .35s cubic-bezier(.2,1.25,.4,1),visibility 0s}
+#over .oh{font-size:5cqw;font-weight:bold;color:#5a6a8a;white-space:nowrap}
+#over .ob{font-size:17cqw;font-weight:900;line-height:1.15;color:#c8321f;white-space:nowrap}
+#over .on2{font-size:6cqw;font-weight:900;color:#2b2b3a;white-space:nowrap}
+#over .os{margin-top:2.4cqw;font-size:4.2cqw;font-weight:bold;color:#5a6a8a}
+#over.clear{background:#fff7c8}
 
 /* タイトル（上に題字、下に「はじめる」。真ん中は風にゆれる旗と下の人を見せる） */
 #title{position:absolute;inset:0;z-index:20}
@@ -62,8 +78,10 @@ body{display:flex;align-items:center;justify-content:center}
 <body>
 <canvas id="cv"></canvas>
 <div id="stage">
-  <div id="lvl"><b id="lvH">6m</b><span id="lvN">二階の窓</span></div>
+  <div id="lvl"><b id="lvH">6m</b><span id="lvN">二階の窓</span><i id="lvS">1 / 10</i></div>
+  <div id="rem"></div>
   <div id="res"><span class="big" id="resBig"></span><span class="sub" id="resSub"></span></div>
+  <div id="over"><div class="oh" id="ovH"></div><div class="ob" id="ovB"></div><div class="on2" id="ovN"></div><div class="os" id="ovS"></div></div>
   <div id="again"><span>もう一回</span></div>
   <div id="title">
     <div class="tt">
