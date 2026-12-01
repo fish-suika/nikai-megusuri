@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>二階から目薬（仮）</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#9fdcff;
+  font-family:"Hiragino Maru Gothic ProN","Yu Gothic UI","Meiryo",sans-serif;color:#2b2b3a;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;
+  word-break:auto-phrase;line-break:strict;text-wrap:balance}
+body{display:flex;align-items:center;justify-content:center}
+.nb{display:inline-block;white-space:nowrap}
+
+/* 絵は画面いっぱい。遊ぶ場所は縦9:16で中央 */
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+/* 遊ぶ場所の枠。単位は cqw（枠の幅の1%＝世界の1単位）。文字の置き場所に使うだけで、触れるのは下の絵 */
+#stage{position:relative;container-type:size;
+  width:min(100vw,calc(100dvh*9/16));aspect-ratio:9/16;pointer-events:none}
+#stage>*{pointer-events:none}
+
+/* 高さの表示（右上） */
+#lvl{position:absolute;right:4cqw;top:3cqw;text-align:right;font-weight:900;color:#fff;line-height:1.15;
+  -webkit-text-stroke:1cqw #3a6a9a;paint-order:stroke fill;text-shadow:0 .8cqw 0 #3a6a9a;opacity:0;transition:opacity .2s}
+#lvl.on{opacity:1}
+#lvl b{display:block;font-size:9cqw}
+#lvl span{font-size:4.2cqw;white-space:nowrap}
+
+/* 結果の大きな文字 */
+#res{position:absolute;left:0;right:0;top:84cqw;text-align:center;opacity:0;pointer-events:none}
+#res.on{animation:resin .35s cubic-bezier(.3,1.6,.5,1) forwards}
+@keyframes resin{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}
+#res .big{display:block;font-weight:900;font-size:17cqw;line-height:1.1;color:#fff;white-space:nowrap;
+  -webkit-text-stroke:2cqw #7a1f1a;paint-order:stroke fill;text-shadow:0 1.4cqw 0 #7a1f1a}
+#res .sub{display:inline-block;margin-top:1.6cqw;font-weight:900;font-size:6cqw;white-space:nowrap;color:#fff;
+  -webkit-text-stroke:1.2cqw #7a1f1a;paint-order:stroke fill}
+#res.win .big{color:#fff7b0;-webkit-text-stroke-color:#c8321f;text-shadow:0 1.4cqw 0 #c8321f}
+#res.win .sub{-webkit-text-stroke-color:#c8321f}
+#res.lose .big{color:#fff;-webkit-text-stroke-color:#3a4a7a;text-shadow:0 1.4cqw 0 #3a4a7a}
+#res.lose .sub{-webkit-text-stroke-color:#3a4a7a}
+
+/* タイトル（上に題字、下に「はじめる」。真ん中は風にゆれる旗と下の人を見せる） */
+#title{position:absolute;inset:0;z-index:20}
+#title.hide{display:none}
+#title .tt{position:absolute;left:5cqw;right:5cqw;top:5cqw;text-align:center;
+  display:flex;flex-direction:column;align-items:center;gap:2.4cqw}
+#title .t2{font-size:16cqw;font-weight:900;line-height:1.1;color:#fff;white-space:nowrap;
+  -webkit-text-stroke:1.6cqw #3a6a9a;paint-order:stroke fill;text-shadow:0 1.4cqw 0 #3a6a9a,0 2.2cqw 3cqw #0003}
+#title .t2 .t2a{display:block;font-size:9cqw;letter-spacing:.6cqw;line-height:1.2;-webkit-text-stroke-width:1.1cqw}
+#title .t3{font-size:5cqw;font-weight:bold;color:#3a4a7a;background:#fffd;border-radius:3cqw;padding:1cqw 4cqw}
+#title .t4,#again{position:absolute;left:0;right:0;text-align:center}
+#title .t4{bottom:6cqw}
+#again{bottom:6cqw;opacity:0;transition:opacity .15s}
+#again.on{opacity:1}
+#title .t4 span,#again span{display:inline-block;font-size:6.4cqw;font-weight:bold;color:#fff;background:#d2382f;border-radius:6cqw;
+  padding:2cqw 9cqw;box-shadow:0 1.2cqw 0 #8f221c;letter-spacing:.8cqw;white-space:nowrap}
+#title .t4 span,#again.on span{animation:blink 1.1s ease-in-out infinite}
+@keyframes blink{50%{transform:scale(1.07)}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="stage">
+  <div id="lvl"><b id="lvH">6m</b><span id="lvN">二階の窓</span></div>
+  <div id="res"><span class="big" id="resBig"></span><span class="sub" id="resSub"></span></div>
+  <div id="again"><span>もう一回</span></div>
+  <div id="title">
+    <div class="tt">
+      <div class="t2"><span class="t2a nb">二階から</span><span class="nb">目薬</span></div>
+      <div class="t3"><span class="nb">風と</span><span class="nb">ふらつきを</span><span class="nb">読んで、</span><span class="nb">目に</span><span class="nb">一滴</span></div>
+    </div>
+    <div class="t4"><span>はじめる</span></div>
+  </div>
+</div>
+<script>
+// ===== 調整用の数値（世界の座標は「遊ぶ場所の幅 = 100、高さ = 178」。y は下向きが正）=====
+const CFG = {
+  h: 1 / 120,            // 固定刻み（画面のコマ数に関係なく同じ動きにする）
+  fieldW: 100, fieldH: 178,
+
+  // ---- 配置 ----
+  groundY: 158,          // 地面
+  faceY: 130,            // 顔（目）の高さ。滴がここに来た瞬間に判定
+  dropY0: 70,            // 滴が出る高さ（目薬の先）
+  dropMinX: 26, dropMaxX: 92, dropStartX: 52,   // 目薬が動ける横の範囲と、最初の位置
+
+  // ---- 物理 ----
+  gravity: 100,          // 重力（世界の単位/秒²）。60 の高さを約 1.1 秒で落ちる
+  dragGain: 1,           // 指の移動量に対する目薬の移動の倍率（1 = 指と同じだけ動く）
+  keySpeed: 40,          // ←→ を押している間の目薬の速さ（単位/秒）
+  retryWait: 0.5,        // 結果が出てから、再挑戦を受け付けるまで（秒）
+
+  // ---- 風（横向きの力）。段階ごとに強さを変える ----
+  // 風 = 強さ × (0.75 sin(w1 t + p1) + 0.25 sin(w2 t + p2))。正が右向き。滴の横の加速度 = 風 × windAccel
+  windW1: 0.5, windP1: 1.3, windW2: 1.3, windP2: 0.4,
+  windVisMax: 1.0,       // 旗が真横になる風の強さ（段階をまたいで同じ目盛り）
+
+  // ---- 下の人のふらつき（sin 波の組み合わせ）----
+  faceBase: 58,          // ふらつきの中心（目の中心の横位置）
+  swayW1: 1.35, swayP1: 0.7, swayW2: 2.1, swayP2: 2.2,
+
+  // ---- 顔の部位（目の中心からの横の距離。左がおでこ、右がほお）----
+  eyeHalf: 6,            // 目の半分の幅。ここに入れば成功
+  faceParts: null,       // 下で組み立てる
+
+  // ---- 段階（Phase 1 は二階だけ）----
+  levels: [
+    { id: 'nikai', name: '二階の窓', height: '6m', windAmp: 0.6, windAccel: 9, swayA1: 3.4, swayA2: 1.4 },
+  ],
+
+  // ---- 結果の表示 [大きな文字, 小さな文字] ----
+  msgs: {
+    eye:      ['入った！', 'しみる〜'],
+    forehead: ['おでこ', 'ぺちっ'],
+    nose:     ['鼻', 'はっくしょん'],
+    cheek:    ['ほお', 'ぺたっ'],
+    ground:   ['地面', 'ぽたっ'],
+  },
+};
+CFG.faceParts = [
+  { id: 'forehead', from: -22, to: -CFG.eyeHalf },
+  { id: 'eye',      from: -CFG.eyeHalf, to: CFG.eyeHalf },
+  { id: 'nose',     from: CFG.eyeHalf, to: 13 },
+  { id: 'cheek',    from: 13, to: 22 },
+];
+// ===== ゲームのロジック（画面を使わない）=====
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// 風（正が右向き）。t は秒
+function windAt(t, lv) {
+  return lv.windAmp * (0.75 * Math.sin(CFG.windW1 * t + CFG.windP1) + 0.25 * Math.sin(CFG.windW2 * t + CFG.windP2));
+}
+// 下の人の目の中心の横位置（sin 波の組み合わせでふらつく）
+function faceXAt(t, lv) {
+  return CFG.faceBase + lv.swayA1 * Math.sin(CFG.swayW1 * t + CFG.swayP1) + lv.swayA2 * Math.sin(CFG.swayW2 * t + CFG.swayP2);
+}
+// 目の中心からの横の距離 → 当たった場所（顔の外は地面）
+function partAt(rel) {
+  for (const p of CFG.faceParts) if (rel >= p.from && rel < p.to) return p.id;
+  return 'ground';
+}
+// 滴を 1 刻み進める（画面のゲームと検証で同じ式を使う）
+function stepDrop(d, t, lv) {
+  d.vy += CFG.gravity * CFG.h;
+  d.vx += windAt(t, lv) * lv.windAccel * CFG.h;
+  d.px = d.x; d.py = d.y;
+  d.x += d.vx * CFG.h; d.y += d.vy * CFG.h;
+}
+// 時刻 t0 に横位置 x0 で離したら、顔の高さのどこに来るか（検証と、狙いの計算用）
+function simulateDrop(x0, t0, lv) {
+  const d = { x: x0, y: CFG.dropY0, vx: 0, vy: 0, px: x0, py: CFG.dropY0 };
+  let t = t0;
+  for (let i = 0; i < 120 * 30; i++) {
+    stepDrop(d, t, lv);
+    if (d.y >= CFG.faceY) {
+      const f = (CFG.faceY - d.py) / (d.y - d.py);
+      const tc = t + f * CFG.h;
+      return { x: d.px + (d.x - d.px) * f, t: tc, fall: tc - t0 };
+    }
+    t += CFG.h;
+  }
+  return null;
+}
+
+// キー入力：スペース・Enter（押しっぱなしの連続入力は除く）と ← →
+function acceptKey(e) {
+  if (e.repeat) return false;
+  return e.key === ' ' || e.key === 'Enter' || e.code === 'Space';
+}
+
+const Game = {
+  mode: 'title',   // title → aim（狙う）→ fall（落下）→ result（結果）→ aim …
+  t: 0, acc: 0, level: 0,
+  dropperX: CFG.dropStartX, holding: false, grabX: CFG.dropStartX, keys: { left: false, right: false },
+  drop: null, result: null, resultT: 0, tries: 0, wins: 0,
+  events: [],
+
+  reset() {
+    this.mode = 'title';
+    this.t = 0; this.acc = 0; this.level = 0;
+    this.dropperX = CFG.dropStartX; this.holding = false; this.grabX = CFG.dropStartX;
+    this.keys.left = this.keys.right = false;
+    this.drop = null; this.result = null; this.resultT = 0; this.tries = 0; this.wins = 0;
+    this.events = [];
+  },
+
+  lv() { return CFG.levels[this.level]; },
+  wind(t) { return windAt(t === undefined ? this.t : t, this.lv()); },
+  faceX(t) { return faceXAt(t === undefined ? this.t : t, this.lv()); },
+  canRetry() { return this.mode === 'result' && this.resultT >= CFG.retryWait; },
+
+  begin() {
+    if (this.mode !== 'title') return;
+    this.mode = 'aim'; this.holding = false;
+    this.events.push({ type: 'begin' });
+  },
+
+  // 結果から、そのまま狙う画面へ
+  retry() {
+    if (!this.canRetry()) return false;
+    this.mode = 'aim'; this.holding = false;
+    this.drop = null; this.result = null; this.resultT = 0;
+    this.events.push({ type: 'retry' });
+    return true;
+  },
+
+  // 1 滴落とす（狙う画面だけ）
+  release() {
+    if (this.mode !== 'aim') return false;
+    this.holding = false;
+    this.mode = 'fall';
+    this.drop = { x: this.dropperX, y: CFG.dropY0, vx: 0, vy: 0, px: this.dropperX, py: CFG.dropY0, t0: this.t, judged: false, done: false, landT: -1 };
+    this.events.push({ type: 'drop', x: this.dropperX });
+    return true;
+  },
+
+  // ---- 入力 ----
+  // 指・マウスを置いた。タイトル→開始 / 狙う→つかむ / 結果→再挑戦 / 落下中→無視
+  onDown() {
+    if (this.mode === 'title') { this.begin(); return 'begin'; }
+    if (this.mode === 'aim') { this.holding = true; this.grabX = this.dropperX; return 'grab'; }
+    if (this.mode === 'result') return this.retry() ? 'retry' : 'ignored';
+    return 'ignored';
+  },
+  // 置いた場所からの横の移動量（世界の単位）。指に追従する相対移動で、端で止まる
+  onMove(totalDx) {
+    if (this.mode !== 'aim' || !this.holding) return false;
+    this.dropperX = clamp(this.grabX + totalDx * CFG.dragGain, CFG.dropMinX, CFG.dropMaxX);
+    return true;
+  },
+  // 指を離した。つかんでいたときだけ 1 滴落ちる
+  onUp() {
+    if (this.mode === 'aim' && this.holding) return this.release() ? 'drop' : 'ignored';
+    this.holding = false;
+    return 'ignored';
+  },
+  onCancel() { this.holding = false; },
+  clearInput() { this.holding = false; this.keys.left = this.keys.right = false; },
+  // スペース・Enter（決定）：タイトル→開始 / 狙う→落とす / 結果→再挑戦
+  onConfirm() {
+    if (this.mode === 'title') { this.begin(); return 'begin'; }
+    if (this.mode === 'aim') return this.release() ? 'drop' : 'ignored';
+    if (this.mode === 'result') return this.retry() ? 'retry' : 'ignored';
+    return 'ignored';
+  },
+  // キーボード（e は keydown / keyup の event。down は押したか離したか）
+  onKey(e, down) {
+    const k = e.key;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      if (k === 'ArrowLeft') this.keys.left = down; else this.keys.right = down;
+      return 'move';
+    }
+    if (down && acceptKey(e)) return this.onConfirm();
+    return 'ignored';
+  },
+
+  // ---- 時間 ----
+  step(dt) {
+    this.acc += dt;
+    while (this.acc >= CFG.h - 1e-9) { this.acc -= CFG.h; this.tick(CFG.h); }
+    if (this.acc < 0) this.acc = 0;
+  },
+  tick(h) {
+    const lv = this.lv();
+    if (this.mode === 'aim') {
+      const dir = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
+      if (dir) {
+        const old = this.dropperX;
+        this.dropperX = clamp(old + dir * CFG.keySpeed * h, CFG.dropMinX, CFG.dropMaxX);
+        this.grabX += this.dropperX - old;
+      }
+    }
+    const d = this.drop;
+    if (d && !d.done) {
+      stepDrop(d, this.t, lv);
+      if (!d.judged && d.y >= CFG.faceY) {
+        const f = (CFG.faceY - d.py) / (d.y - d.py);
+        const hx = d.px + (d.x - d.px) * f, tc = this.t + f * h;
+        const fx = faceXAt(tc, lv), rel = hx - fx, part = partAt(rel);
+        d.judged = true; d.x = hx; d.y = CFG.faceY;
+        this.result = { kind: part === 'eye' ? 'success' : 'fail', part, rel, x: hx, faceX: fx, t: tc, fall: tc - d.t0 };
+        this.tries++; if (part === 'eye') this.wins++;
+        this.mode = 'result'; this.resultT = 0;
+        if (part !== 'ground') d.done = true;
+        this.events.push({ type: 'result', kind: this.result.kind, part });
+      } else if (d.judged && d.y >= CFG.groundY) {
+        d.y = CFG.groundY; d.done = true; d.landT = 0;
+        this.events.push({ type: 'ground' });
+      }
+    } else if (d && d.landT >= 0) d.landT += h;
+    if (this.mode === 'result') this.resultT += h;
+    this.t += h;
+  },
+};
+// ===== 描画（Canvas 2D。世界の座標は「遊ぶ場所の幅 = 100、高さ = 178」。縦長の遊ぶ場所を画面の中央に置く）=====
+const $ = id => document.getElementById(id);
+const cv = $('cv'), cx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, S = 1, OX = 0, OY = 0;   // S：世界 1 単位が何 px か／OX・OY：遊ぶ場所の左上
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  const fw = Math.min(W, H * CFG.fieldW / CFG.fieldH);
+  S = fw / CFG.fieldW; OX = (W - fw) / 2; OY = (H - CFG.fieldH * S) / 2;
+}
+
+function rr(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+
+// 窓・旗の位置（建物は左、旗は右）
+const WIN = { x0: 22, x1: 28, y0: 44, y1: 80 };            // 二階の窓
+const POLE = { x: 88, top: 96, len: 14 };                  // 旗の柱
+
+// ---- 背景（空と地面。画面全体に広げる）----
+function drawBackdrop() {
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const gy = OY + CFG.groundY * S;
+  const g = cx.createLinearGradient(0, 0, 0, gy);
+  g.addColorStop(0, '#9fdcff'); g.addColorStop(1, '#eaf8ff');
+  cx.fillStyle = g; cx.fillRect(0, 0, W, gy);
+  cx.fillStyle = '#7bbf63'; cx.fillRect(0, gy, W, H - gy);
+}
+
+// ---- 世界の絵（座標変換のあと）----
+function drawWorld(tv) {
+  const xl = -OX / S - 2, xr = (W - OX) / S + 2;   // 画面の左右端（世界の座標）
+  const gY = CFG.groundY, span = xr - xl;
+
+  // 太陽と雲（ゆっくり右へ流れ、画面の端で戻る）
+  cx.fillStyle = '#fff3b0'; cx.beginPath(); cx.arc(70, 18, 7, 0, 6.3); cx.fill();
+  cx.fillStyle = '#ffffffcc';
+  for (const [bx, by, sc, sp] of [[40, 12, 1, 1.2], [78, 34, 0.8, 0.8], [110, 20, 1.2, 0.6], [-10, 26, 1, 0.9]]) {
+    const x = xl + ((bx - xl + tv * sp) % span + span) % span;
+    cx.beginPath(); cx.arc(x, by, 5 * sc, 0, 6.3); cx.arc(x + 5 * sc, by - 2 * sc, 6 * sc, 0, 6.3); cx.arc(x + 11 * sc, by, 4.5 * sc, 0, 6.3); cx.fill();
+  }
+
+  // 地面の草と土
+  cx.fillStyle = '#5da94b'; cx.fillRect(xl, gY, span, 2.5);
+  cx.fillStyle = '#b98b55'; cx.fillRect(xl, gY + 2.5, span, 40);
+  cx.fillStyle = '#a77a47';
+  for (let x = Math.floor(xl / 9) * 9, i = 0; x < xr; x += 9, i++) cx.fillRect(x + (i % 2) * 3, gY + 8 + (i % 3) * 4, 3, 1.2);
+
+  drawBuilding(xl);
+  drawPole(tv);
+  drawWindDust(tv, xl, xr);
+}
+
+// 建物の断面（二階建て。左へ画面の端まで伸ばす）
+function drawBuilding(xl) {
+  const x0 = xl - 6;
+  cx.lineWidth = 0.7; cx.strokeStyle = '#7a5a3a'; cx.lineJoin = 'miter';
+  cx.fillStyle = '#e9d3a8'; cx.fillRect(x0, 22, 28 - x0, 136);                 // 壁
+  cx.fillStyle = '#fff3dc'; cx.fillRect(x0, 28, 22 - x0, 58);                  // 二階の部屋
+  cx.fillStyle = '#f3e0bd'; cx.fillRect(x0, 96, 22 - x0, 62);                  // 一階の部屋
+  cx.fillStyle = '#fff3dc'; cx.fillRect(WIN.x0, WIN.y0, WIN.x1 - WIN.x0, WIN.y1 - WIN.y0);   // 窓の開口
+  cx.fillStyle = '#8fd0ee'; cx.fillRect(22, 112, 6, 24);                       // 一階の窓
+  cx.fillStyle = '#c99a63'; cx.fillRect(x0, 72, 6 - x0, 14);                   // 棚
+  cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(12, 40, 3.4, 0, 6.3); cx.fill(); cx.stroke();   // 時計
+  cx.beginPath(); cx.moveTo(12, 40); cx.lineTo(12, 38); cx.moveTo(12, 40); cx.lineTo(13.6, 40.6); cx.stroke();
+  cx.fillStyle = '#c4583f'; cx.fillRect(x0, 17, 33 - x0, 5); cx.strokeRect(x0, 17, 33 - x0, 5);   // 屋根
+  cx.strokeRect(x0, 22, 28 - x0, 136);
+  cx.strokeRect(WIN.x0, WIN.y0, WIN.x1 - WIN.x0, WIN.y1 - WIN.y0);
+  cx.fillStyle = '#c99a63'; cx.fillRect(WIN.x0, WIN.y1, 10, 3); cx.strokeRect(WIN.x0, WIN.y1, 10, 3);   // 窓台
+  cx.strokeRect(22, 112, 6, 24);
+  cx.beginPath(); cx.moveTo(x0, 86); cx.lineTo(22, 86); cx.moveTo(x0, 96); cx.lineTo(22, 96); cx.stroke();
+}
+
+// 旗：風の向きと強さが見える。風がなければ真下に垂れ、強いほど風下へ横に流れる
+function drawPole(tv) {
+  const w = Game.wind(tv), k = clamp(Math.abs(w) / CFG.windVisMax, 0, 1), sgn = w >= 0 ? 1 : -1;
+  const ang = k * 1.35;   // 真下から傾く角度（強さ 1 でほぼ真横）
+  cx.strokeStyle = '#6b5a4a'; cx.lineWidth = 1.1; cx.lineCap = 'round';
+  cx.beginPath(); cx.moveTo(POLE.x, CFG.groundY); cx.lineTo(POLE.x, POLE.top - 1); cx.stroke();
+  cx.fillStyle = '#e0b84a'; cx.beginPath(); cx.arc(POLE.x, POLE.top - 1.6, 1.5, 0, 6.3); cx.fill();
+  const dx = sgn * Math.sin(ang), dy = Math.cos(ang), nx = -dy * sgn, ny = dx * sgn;   // 布の軸の向きと、その垂直
+  const N = 8, top = [], bot = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, rip = Math.sin(tv * 9 - u * 5) * (0.4 + 2.2 * k) * u;
+    const px = POLE.x + dx * POLE.len * u + nx * rip * 0.6, py = POLE.top + dy * POLE.len * u + ny * rip * 0.6;
+    const half = 2.6 * (1 - 0.35 * u);
+    top.push([px + nx * half, py + ny * half]); bot.push([px - nx * half, py - ny * half]);
+  }
+  cx.fillStyle = '#e8453c'; cx.beginPath(); cx.moveTo(top[0][0], top[0][1]);
+  for (const p of top) cx.lineTo(p[0], p[1]);
+  for (let i = N; i >= 0; i--) cx.lineTo(bot[i][0], bot[i][1]);
+  cx.closePath(); cx.fill();
+  cx.strokeStyle = '#fff'; cx.lineWidth = 0.8; cx.beginPath();
+  for (let i = 2; i <= 5; i++) { const mx = (top[i][0] + bot[i][0]) / 2, my = (top[i][1] + bot[i][1]) / 2; if (i === 2) cx.moveTo(mx, my); else cx.lineTo(mx, my); }
+  cx.stroke();
+}
+
+// 風の流れ（細い線が風の向きに流れる。強いほど濃く・速い）
+function drawWindDust(tv, xl, xr) {
+  const w = Game.wind(tv), k = clamp(Math.abs(w) / CFG.windVisMax, 0, 1);
+  if (k < 0.04) return;
+  cx.strokeStyle = 'rgba(255,255,255,' + (0.35 + 0.5 * k).toFixed(2) + ')'; cx.lineWidth = 0.6; cx.lineCap = 'round';
+  const span = xr - xl, sgn = w >= 0 ? 1 : -1;
+  for (let i = 0; i < 7; i++) {
+    const y = 92 + (i * 37 % 23) * 1.2 + (i % 3) * 6, sp = (14 + 70 * k) * (0.8 + (i % 4) * 0.12);
+    const x = xl + ((i * 29 + sgn * tv * sp) % span + span) % span, len = 3 + 6 * k;
+    cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x + sgn * len, y); cx.stroke();
+  }
+}
+
+// ---- 目薬を持つ人と、目薬 ----
+function drawDropper(tv) {
+  const dx = Game.dropperX, aiming = Game.mode === 'aim', holding = Game.holding;
+  cx.lineCap = 'round'; cx.lineJoin = 'round';
+  cx.strokeStyle = '#ff8f6b'; cx.lineWidth = 9;
+  cx.beginPath(); cx.moveTo(9, 84); cx.lineTo(19, 60); cx.stroke();                   // 胴（窓から身を乗り出す）
+  const sx = 20, sy = 59, hy = 56;
+  cx.lineWidth = 3.4;
+  cx.beginPath(); cx.moveTo(sx, sy); cx.quadraticCurveTo((sx + dx) / 2, sy - 3 - Math.abs(dx - sx) * 0.03, dx, hy); cx.stroke();   // 腕（遠いほど伸びる）
+  cx.fillStyle = '#ffd9b0'; cx.strokeStyle = '#7a5a3a'; cx.lineWidth = 0.6;                       // 頭（下を見ている）
+  cx.beginPath(); cx.arc(25, 51, 5.8, 0, 6.3); cx.fill(); cx.stroke();
+  cx.fillStyle = '#4a3328'; cx.beginPath(); cx.arc(24, 49.5, 5.9, Math.PI * 0.95, Math.PI * 1.95); cx.fill();
+  cx.fillStyle = '#2b2b3a'; cx.beginPath(); cx.arc(27.6, 52.4, 0.8, 0, 6.3); cx.fill();
+
+  // 狙っている間：真下に、ごく薄い目安の線
+  if (aiming) {
+    cx.strokeStyle = holding ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.28)'; cx.lineWidth = 0.5; cx.setLineDash([1.6, 2.4]);
+    cx.beginPath(); cx.moveTo(dx, CFG.dropY0 + 5); cx.lineTo(dx, CFG.faceY - 3); cx.stroke(); cx.setLineDash([]);
+  }
+  // 目薬の容器（上がゴム、下に向かって細くなる）
+  cx.strokeStyle = '#3a4a7a'; cx.lineWidth = 0.6;
+  cx.fillStyle = '#5a78d8'; rr(cx, dx - 2.2, 49, 4.4, 8, 1.8); cx.fill(); cx.stroke();
+  cx.fillStyle = '#eaf6ff'; rr(cx, dx - 2.6, 57, 5.2, 8.5, 1.2); cx.fill(); cx.stroke();
+  cx.fillStyle = '#8fd0ff'; cx.fillRect(dx - 2, 60, 4, 5);
+  cx.fillStyle = '#eaf6ff'; cx.beginPath(); cx.moveTo(dx - 2.2, 65.5); cx.lineTo(dx + 2.2, 65.5); cx.lineTo(dx + 0.7, CFG.dropY0); cx.lineTo(dx - 0.7, CFG.dropY0); cx.closePath(); cx.fill(); cx.stroke();
+  cx.fillStyle = '#ffd9b0'; cx.strokeStyle = '#7a5a3a'; cx.beginPath(); cx.arc(dx, 57.5, 2.7, 0, 6.3); cx.fill(); cx.stroke();   // 手
+  if (aiming) {   // 先にふくらむ滴
+    const r = 1.0 + 0.2 * Math.sin(tv * 5) + (holding ? 0.3 : 0);
+    drawDrop(dx, CFG.dropY0 + r * 0.9, r);
+  }
+}
+
+// 滴（しずくの形）
+function drawDrop(x, y, r) {
+  cx.fillStyle = '#4aa8ff'; cx.strokeStyle = '#1f5fb0'; cx.lineWidth = 0.35;
+  cx.beginPath(); cx.moveTo(x, y - r * 2.4); cx.quadraticCurveTo(x + r * 1.1, y - r * 0.6, x + r, y); cx.arc(x, y, r, 0, Math.PI); cx.quadraticCurveTo(x - r * 1.1, y - r * 0.6, x, y - r * 2.4);
+  cx.closePath(); cx.fill(); cx.stroke();
+  cx.fillStyle = '#ffffffaa'; cx.beginPath(); cx.arc(x - r * 0.35, y - r * 0.1, r * 0.28, 0, 6.3); cx.fill();
+}
+
+// 落下中の滴と、当たったあとのしぶき・水たまり
+function drawDropAndSplash(tv) {
+  const d = Game.drop, res = Game.result;
+  if (!d) return;
+  if (!d.done) drawDrop(d.x, d.y, 1.25);   // 顔に当たった滴・地面に着いた滴は消える
+  if (!res) return;
+  if (res.part !== 'ground') {
+    splash(Game.faceX(tv) + res.rel, CFG.faceY - 0.5, Game.resultT, res.part === 'eye' ? '#8fd0ff' : '#4aa8ff', 7);   // 顔のふらつきに合わせて動く
+  } else if (d.landT >= 0) {
+    const r = Math.min(5.5, 1.5 + d.landT * 22);   // 水たまり
+    cx.fillStyle = '#6fb6ee'; cx.beginPath(); cx.ellipse(res.x, CFG.groundY + 1.2, r, r * 0.3, 0, 0, 6.3); cx.fill();
+    splash(res.x, CFG.groundY, d.landT, '#6fb6ee', 6);
+  }
+}
+function splash(x, y, t, col, n) {
+  if (t > 0.6) return;
+  cx.fillStyle = col; cx.globalAlpha = clamp(1 - t / 0.6, 0, 1);
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI * (0.12 + 0.76 * (i + 0.5) / n), sp = 14 + (i % 3) * 5;
+    cx.beginPath(); cx.arc(x + Math.cos(a) * sp * t, y + Math.sin(a) * sp * t + 45 * t * t, 0.7 + 0.3 * (i % 2), 0, 6.3); cx.fill();
+  }
+  cx.globalAlpha = 1;
+}
+
+function render() {
+  const tv = Game.t + Game.acc;   // 動きをなめらかに見せる時刻
+  drawBackdrop();
+  cx.setTransform(DPR * S, 0, 0, DPR * S, DPR * OX, DPR * OY);
+  drawWorld(tv);
+  drawPerson(tv);
+  drawDropper(tv);
+  drawDropAndSplash(tv);
+}
+// ===== 下の人の絵（仮）。顔は横向きで上を向き、目を見開いている。座標は目の中心が x = 0、顔の上面が y = faceY =====
+function drawPerson(tv) {
+  const fx = Game.faceX(tv), res = Game.result, rt = Game.resultT, part = res ? res.part : '';
+  const fy = CFG.faceY;
+  const inResult = Game.mode === 'result' && res;
+  // 反応で体が動く
+  let ox = 0, oy = 0;
+  if (inResult) {
+    if (part === 'eye') { oy = -0.9 * Math.abs(Math.sin(rt * 14)) * Math.exp(-rt * 2.5); ox = Math.sin(rt * 55) * 0.5 * Math.exp(-rt * 3); }
+    else if (part === 'forehead') oy = 1.6 * Math.sin(clamp(rt / 0.25, 0, 1) * Math.PI);
+    else if (part === 'nose') oy = -2.2 * Math.sin(clamp(rt / 0.3, 0, 1) * Math.PI) * (rt > 0.12 ? 1 : 0.4);
+    else if (part === 'cheek') ox = Math.sin(rt * 40) * 0.9 * Math.exp(-rt * 4);
+  }
+  const closed = inResult && (part === 'eye' || (part === 'nose' && rt > 0.1));
+  const worry = inResult && part !== 'eye';
+  // 落ちてくる滴を見て、目が少し大きくなる
+  let wide = 1;
+  if (Game.mode === 'fall' && Game.drop) wide = 1 + 0.18 * clamp((Game.drop.y - CFG.dropY0) / (CFG.faceY - CFG.dropY0), 0, 1);
+
+  cx.save();
+  cx.translate(fx + ox, oy);
+  cx.lineJoin = 'round'; cx.lineCap = 'round';
+  const line = '#7a5a3a';
+
+  // 体（頭の左下。小さな体で、地面に立っている）
+  cx.fillStyle = '#3a3a4a'; cx.fillRect(-40, 155, 18, 3);                       // 靴
+  cx.fillStyle = '#6b6f9a'; cx.fillRect(-37, 148, 12, 8);                       // ズボン
+  cx.fillStyle = '#5aa9e6'; rr(cx, -41, 137, 20, 14, 4); cx.fill(); cx.strokeStyle = line; cx.lineWidth = 0.6; cx.stroke();   // シャツ
+  cx.strokeStyle = '#ffd9b0'; cx.lineWidth = 2.6;                                // 腕（だらんと下げる）
+  cx.beginPath(); cx.moveTo(-31, 142); cx.lineTo(-31, 152); cx.stroke();
+
+  // 頭（上面が顔）
+  const head = () => rr(cx, -24, fy, 48, 21, 9);
+  cx.fillStyle = '#ffd9b0'; head(); cx.fill();
+  cx.save(); head(); cx.clip();
+  cx.fillStyle = '#4a3328'; cx.fillRect(-25, fy - 1, 9, 24);                    // 髪（後ろ側）
+  cx.fillStyle = '#ffb9a0'; cx.beginPath(); cx.arc(17, fy + 3, 3.4, 0, 6.3); cx.globalAlpha = 0.55; cx.fill(); cx.globalAlpha = 1;   // ほおの赤み
+  cx.restore();
+  cx.strokeStyle = line; cx.lineWidth = 0.7; head(); cx.stroke();
+
+  // おでこのまゆ（いつも真剣）
+  cx.strokeStyle = '#4a3328'; cx.lineWidth = 1.5;
+  cx.beginPath();
+  if (closed) { cx.moveTo(-13.5, fy + 0.2); cx.lineTo(-8.5, fy - 0.9); }          // ぎゅっと寄る
+  else if (worry) { cx.moveTo(-13.5, fy - 0.8); cx.lineTo(-8.5, fy + 0.3); }      // 困り眉
+  else { cx.moveTo(-13.5, fy + 0.3); cx.lineTo(-8.5, fy - 0.8); }                 // きりっ
+  cx.stroke();
+
+  // 鼻
+  const nb = part === 'nose' && inResult ? 1 + 0.9 * Math.exp(-rt * 4) : 1;
+  cx.fillStyle = '#ffd9b0'; cx.strokeStyle = line; cx.lineWidth = 0.7;
+  cx.beginPath(); cx.moveTo(CFG.eyeHalf + 0.2, fy); cx.quadraticCurveTo(9.5, fy - 4.6 * nb, 12.8, fy); cx.closePath(); cx.fill(); cx.stroke();
+  cx.fillStyle = '#b57a5a'; cx.beginPath(); cx.arc(10.9, fy - 0.9, 0.5, 0, 6.3); cx.fill();
+
+  // 目
+  const eh = CFG.eyeHalf - 0.4;
+  if (closed) {
+    cx.strokeStyle = '#2b2b3a'; cx.lineWidth = 1.5;
+    cx.beginPath(); cx.moveTo(-eh, fy + 0.2); cx.quadraticCurveTo(0, fy + 3.4, eh, fy + 0.2); cx.stroke();
+    cx.lineWidth = 0.7;
+    for (const lx of [-3.6, 0, 3.6]) { cx.beginPath(); cx.moveTo(lx, fy + 1.9); cx.lineTo(lx * 1.25, fy + 3.6); cx.stroke(); }
+  } else {
+    cx.fillStyle = '#fff'; cx.strokeStyle = '#2b2b3a'; cx.lineWidth = 0.7;
+    cx.beginPath(); cx.ellipse(0, fy + 1.4, eh, 3.3 * wide, 0, 0, 6.3); cx.fill(); cx.stroke();
+    cx.fillStyle = '#5a3a22'; cx.beginPath(); cx.arc(0, fy + 1.2, 2.5 * Math.min(wide, 1.1), 0, 6.3); cx.fill();
+    cx.fillStyle = '#1b1b24'; cx.beginPath(); cx.arc(0, fy + 1.2, 1.3, 0, 6.3); cx.fill();
+    cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(-0.8, fy + 0.5, 0.6, 0, 6.3); cx.fill();
+    cx.strokeStyle = '#2b2b3a'; cx.lineWidth = 0.7;                                // 上まつげ
+    for (const lx of [-4, 0, 4]) { cx.beginPath(); cx.moveTo(lx, fy - 0.8); cx.lineTo(lx * 1.2, fy - 2.6); cx.stroke(); }
+  }
+
+  // 口（ほおの先）
+  cx.strokeStyle = '#8a4a3a'; cx.lineWidth = 0.9; cx.beginPath();
+  if (inResult && part === 'eye') { cx.moveTo(18.5, fy + 5.5); cx.quadraticCurveTo(20, fy + 4, 21, fy + 5.5); cx.quadraticCurveTo(22, fy + 7, 23, fy + 5.5); }   // 「しみる〜」と、ゆがむ
+  else if (inResult && part === 'cheek') cx.arc(20, fy + 5.5, 1.4, 0, 6.3);
+  else if (worry) { cx.moveTo(18.5, fy + 6.5); cx.quadraticCurveTo(20.5, fy + 4.6, 22.5, fy + 6.5); }
+  else { cx.moveTo(18.5, fy + 5.5); cx.lineTo(22.5, fy + 5.5); }
+  cx.stroke();
+
+  if (inResult) drawReaction(part, rt, fy);
+  cx.restore();
+}
+
+// 反応の小さな飾り（汗・くしゃみ・しみるときの線）
+function drawReaction(part, rt, fy) {
+  cx.lineCap = 'round';
+  if (part === 'eye') {
+    cx.strokeStyle = '#ffffffcc'; cx.lineWidth = 0.8;
+    for (const [x, a] of [[-9, -2.2], [0, -1.57], [9, -0.9]]) {   // 目のまわりに「しみる」放射線
+      const r0 = 7 + Math.min(rt, 0.3) * 4;
+      cx.beginPath(); cx.moveTo(x + Math.cos(a) * r0 * 0.8, fy + 1 + Math.sin(a) * r0); cx.lineTo(x + Math.cos(a) * (r0 + 3), fy + 1 + Math.sin(a) * (r0 + 3)); cx.stroke();
+    }
+  } else if (part === 'nose') {
+    if (rt > 0.1) {   // くしゃみのしぶき
+      cx.fillStyle = '#ffffffdd'; cx.globalAlpha = clamp(1 - (rt - 0.1) / 0.6, 0, 1);
+      for (let i = 0; i < 6; i++) { const a = -0.5 - i * 0.28, r = 3 + (rt - 0.1) * 26; cx.beginPath(); cx.arc(11 + Math.cos(a) * r, fy - 3 + Math.sin(a) * r, 0.5 + (i % 2) * 0.3, 0, 6.3); cx.fill(); }
+      cx.globalAlpha = 1;
+    }
+  } else if (part === 'forehead' || part === 'cheek' || part === 'ground') {
+    // 汗
+    const sx = part === 'cheek' ? 8 : -17, k = clamp(rt / 0.5, 0, 1);
+    cx.fillStyle = '#8fd0ff'; cx.strokeStyle = '#1f5fb0'; cx.lineWidth = 0.3;
+    cx.beginPath(); cx.moveTo(sx, fy - 7 + k); cx.quadraticCurveTo(sx + 1.6, fy - 4.6 + k, sx + 1.1, fy - 3.8 + k); cx.arc(sx, fy - 3.8 + k, 1.1, 0, Math.PI); cx.quadraticCurveTo(sx - 1.6, fy - 4.6 + k, sx, fy - 7 + k); cx.fill(); cx.stroke();
+  }
+}
+// ===== 操作・ループ・表示 =====
+let last = 0, activePointer = null, downX = 0, resKey = -1;
+
+function bindUI() {
+  // 画面のどこでも：置く→（左右にドラッグ）→離すと 1 滴。指ごとではなく最初の 1 本だけ見る
+  cv.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (activePointer !== null) return;
+    activePointer = e.pointerId; downX = e.clientX;
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    Game.onDown();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (e.pointerId !== activePointer) return;
+    Game.onMove((e.clientX - downX) / S);   // 指の移動量（px）を世界の単位へ
+  });
+  const up = e => {
+    if (e.pointerId !== activePointer) return;
+    activePointer = null;
+    if (e.type === 'pointercancel') Game.onCancel(); else Game.onUp();
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('contextmenu', e => e.preventDefault());
+
+  window.addEventListener('keydown', e => {
+    if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.preventDefault();
+    Game.onKey(e, true);
+  });
+  window.addEventListener('keyup', e => Game.onKey(e, false));
+  window.addEventListener('blur', () => { Game.clearInput(); activePointer = null; });
+
+  // ダブルタップ拡大・ピンチを止める（iOS）
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault());
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouchEnd < 350) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
+  document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+  window.addEventListener('resize', resize);
+}
+
+// 状態に合わせて、文字の表示を切り替える
+function updateHud() {
+  const m = Game.mode, lv = Game.lv();
+  $('title').classList.toggle('hide', m !== 'title');
+  $('lvl').classList.toggle('on', m !== 'title');
+  $('lvH').textContent = lv.height; $('lvN').textContent = lv.name;
+  const res = $('res');
+  if (m === 'result' && Game.result) {
+    if (resKey !== Game.tries) {
+      resKey = Game.tries;
+      const r = Game.result, msg = CFG.msgs[r.part];
+      $('resBig').textContent = msg[0]; $('resSub').textContent = msg[1];
+      res.classList.remove('on', 'win', 'lose'); void res.offsetWidth;
+      res.classList.add('on', r.kind === 'success' ? 'win' : 'lose');
+    }
+  } else if (resKey !== -1) {
+    resKey = -1; res.classList.remove('on', 'win', 'lose');
+  }
+  $('again').classList.toggle('on', Game.canRetry());
+}
+
+function frame(ts) {
+  const dt = last ? Math.min((ts - last) / 1000, 0.1) : 0;
+  last = ts;
+  Game.step(dt);
+  Game.events.length = 0;
+  updateHud();
+  render();
+  requestAnimationFrame(frame);
+}
+Game.reset();
+resize();
+bindUI();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

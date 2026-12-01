@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>二階から目薬（仮）</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#9fdcff;
+  font-family:"Hiragino Maru Gothic ProN","Yu Gothic UI","Meiryo",sans-serif;color:#2b2b3a;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;
+  word-break:auto-phrase;line-break:strict;text-wrap:balance}
+body{display:flex;align-items:center;justify-content:center}
+.nb{display:inline-block;white-space:nowrap}
+
+/* 絵は画面いっぱい。遊ぶ場所は縦9:16で中央 */
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+/* 遊ぶ場所の枠。単位は cqw（枠の幅の1%＝世界の1単位）。文字の置き場所に使うだけで、触れるのは下の絵 */
+#stage{position:relative;container-type:size;
+  width:min(100vw,calc(100dvh*9/16));aspect-ratio:9/16;pointer-events:none}
+#stage>*{pointer-events:none}
+
+/* 高さの表示（右上） */
+#lvl{position:absolute;right:4cqw;top:3cqw;text-align:right;font-weight:900;color:#fff;line-height:1.15;
+  -webkit-text-stroke:1cqw #3a6a9a;paint-order:stroke fill;text-shadow:0 .8cqw 0 #3a6a9a;opacity:0;transition:opacity .2s}
+#lvl.on{opacity:1}
+#lvl b{display:block;font-size:9cqw}
+#lvl span{font-size:4.2cqw;white-space:nowrap}
+
+/* 結果の大きな文字 */
+#res{position:absolute;left:0;right:0;top:84cqw;text-align:center;opacity:0;pointer-events:none}
+#res.on{animation:resin .35s cubic-bezier(.3,1.6,.5,1) forwards}
+@keyframes resin{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}
+#res .big{display:block;font-weight:900;font-size:17cqw;line-height:1.1;color:#fff;white-space:nowrap;
+  -webkit-text-stroke:2cqw #7a1f1a;paint-order:stroke fill;text-shadow:0 1.4cqw 0 #7a1f1a}
+#res .sub{display:inline-block;margin-top:1.6cqw;font-weight:900;font-size:6cqw;white-space:nowrap;color:#fff;
+  -webkit-text-stroke:1.2cqw #7a1f1a;paint-order:stroke fill}
+#res.win .big{color:#fff7b0;-webkit-text-stroke-color:#c8321f;text-shadow:0 1.4cqw 0 #c8321f}
+#res.win .sub{-webkit-text-stroke-color:#c8321f}
+#res.lose .big{color:#fff;-webkit-text-stroke-color:#3a4a7a;text-shadow:0 1.4cqw 0 #3a4a7a}
+#res.lose .sub{-webkit-text-stroke-color:#3a4a7a}
+
+/* タイトル（上に題字、下に「はじめる」。真ん中は風にゆれる旗と下の人を見せる） */
+#title{position:absolute;inset:0;z-index:20}
+#title.hide{display:none}
+#title .tt{position:absolute;left:5cqw;right:5cqw;top:5cqw;text-align:center;
+  display:flex;flex-direction:column;align-items:center;gap:2.4cqw}
+#title .t2{font-size:16cqw;font-weight:900;line-height:1.1;color:#fff;white-space:nowrap;
+  -webkit-text-stroke:1.6cqw #3a6a9a;paint-order:stroke fill;text-shadow:0 1.4cqw 0 #3a6a9a,0 2.2cqw 3cqw #0003}
+#title .t2 .t2a{display:block;font-size:9cqw;letter-spacing:.6cqw;line-height:1.2;-webkit-text-stroke-width:1.1cqw}
+#title .t3{font-size:5cqw;font-weight:bold;color:#3a4a7a;background:#fffd;border-radius:3cqw;padding:1cqw 4cqw}
+#title .t4,#again{position:absolute;left:0;right:0;text-align:center}
+#title .t4{bottom:6cqw}
+#again{bottom:6cqw;opacity:0;transition:opacity .15s}
+#again.on{opacity:1}
+#title .t4 span,#again span{display:inline-block;font-size:6.4cqw;font-weight:bold;color:#fff;background:#d2382f;border-radius:6cqw;
+  padding:2cqw 9cqw;box-shadow:0 1.2cqw 0 #8f221c;letter-spacing:.8cqw;white-space:nowrap}
+#title .t4 span,#again.on span{animation:blink 1.1s ease-in-out infinite}
+@keyframes blink{50%{transform:scale(1.07)}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="stage">
+  <div id="lvl"><b id="lvH">6m</b><span id="lvN">二階の窓</span></div>
+  <div id="res"><span class="big" id="resBig"></span><span class="sub" id="resSub"></span></div>
+  <div id="again"><span>もう一回</span></div>
+  <div id="title">
+    <div class="tt">
+      <div class="t2"><span class="t2a nb">二階から</span><span class="nb">目薬</span></div>
+      <div class="t3"><span class="nb">風と</span><span class="nb">ふらつきを</span><span class="nb">読んで、</span><span class="nb">目に</span><span class="nb">一滴</span></div>
+    </div>
+    <div class="t4"><span>はじめる</span></div>
+  </div>
+</div>
+<script>
