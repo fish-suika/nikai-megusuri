@@ -82,6 +82,25 @@ function fmtDist(m) {
 function reactSecs(kind, stage) {
   return kind === 'success' ? Math.min(CFG.reactSuccessMax, CFG.reactSuccessBase + CFG.reactSuccessGain * CFG.reactAmp[stage]) : CFG.reactFail;
 }
+// 成功の反応の体の動き（rt：判定からの秒数）。回っている間は体を持ち上げて、頭や足が地面にめり込まない
+const smooth01 = k => k * k * (3 - 2 * k);
+function successPose(R, rt) {
+  let ox = 0, oy = 0, ang = 0, lift = [0, 0];
+  if (R.tier === 0) {                          // 二階・三階：ぶるっと震える程度
+    oy = -0.9 * Math.abs(Math.sin(rt * 14)) * Math.exp(-rt * 2.5); ox = Math.sin(rt * 55) * 0.5 * Math.exp(-rt * 3);
+  } else if (R.tier === 1) {                   // 中くらい：のけぞって、足踏み
+    const a = Math.min(1, rt / 0.2), back = 1 - smooth01(clamp((rt - 1.0) / 0.35, 0, 1));
+    ang = -(0.22 + 0.32 * R.amp) * smooth01(a) * back;
+    lift = [Math.max(0, Math.sin(rt * 17)) * 3.5 * R.amp, Math.max(0, -Math.sin(rt * 17)) * 3.5 * R.amp];
+    oy = -Math.abs(Math.sin(rt * 17)) * 1.2 * R.amp;
+  } else {                                      // 高い段階：飛び上がる・回る
+    const x = clamp(rt / (0.65 + 0.25 * R.spin), 0, 1);
+    const hop = R.hop * Math.abs(Math.sin(rt * Math.PI * 1.7)) * Math.exp(-rt * 0.75);
+    const up = R.spin > 0 ? CFG.spinLift * clamp(Math.sin(Math.PI * x) * 2.2, 0, 1) : 0;
+    oy = -Math.max(hop, up); ang = R.spin * Math.PI * 2 * smooth01(x); ox = Math.sin(rt * 30) * 0.6 * Math.exp(-rt * 2);
+  }
+  return { ox, oy, ang, lift };
+}
 // 成功の反応の中身（段階が上がるほど大きくなる）
 function reactionFor(stage) {
   const amp = CFG.reactAmp[stage], tier = CFG.reactTier[stage];
@@ -120,6 +139,36 @@ function stageLabel(i, seenMax) {
   return { seen, height: seen ? CFG.levels[i].height : '？？？', name: seen ? CFG.levels[i].name : '？？？' };
 }
 
+// ---- 認定証・共有 ----
+function dateText(d) { return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+// 認定証の中身。reached：最後に入れた段階（0 始まり。入れなければ −1）、allClear：月まで入れたか、best：自己ベスト（入れた段階の数）
+function buildCert(reached, allClear, best, newRecord, date) {
+  const lv = reached >= 0 ? CFG.levels[reached] : null;
+  const kind = allClear ? 'full' : lv ? 'mid' : 'zero';
+  return {
+    kind, reached,
+    title: lv ? CFG.ranks[reached].title : CFG.certZero.title,
+    place: lv ? lv.name : '',
+    headline: lv ? lv.name + 'から目薬を差した' : CFG.certZero.headline,
+    height: lv ? lv.height : CFG.certZero.height,
+    line: lv ? CFG.ranks[reached].line : CFG.certZero.line,
+    best: best > 0 ? CFG.levels[clamp(best, 1, CFG.levels.length) - 1].height : '',
+    newRecord: !!newRecord && best > 0,
+    date: dateText(date),
+  };
+}
+// X に載せる文章（画像なし）と、画像つき共有の本文（URL まで）
+function shareText(cert) {
+  const core = cert.reached >= 0 ? cert.height + 'から目薬を差しました' : '二階から目薬は、やっぱり難しい…';
+  return core + '\n' + CFG.hashtag;
+}
+function shareBody(cert) { return shareText(cert) + '\n' + CFG.shareUrl; }
+function tweetUrl(cert) {
+  return 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareText(cert)) + '&url=' + encodeURIComponent(CFG.shareUrl);
+}
+// 認定証の中（ボタンなど）への操作は、ゲームの入力（再挑戦など）にしない
+function isCertTarget(el) { return !!(el && el.closest && el.closest('#cert')); }
+
 // キー入力：スペース・Enter（押しっぱなしの連続入力は除く）と ← →
 function acceptKey(e) {
   if (e.repeat) return false;
@@ -131,6 +180,7 @@ const Game = {
   t: 0, acc: 0, stage: 0, stageT0: 0,
   dropperX: CFG.dropStartX, holding: false, grabX: CFG.dropStartX, keys: { left: false, right: false },
   drop: null, result: null, resultT: 0, overT: 0, tries: 0, wins: 0,
+  runBest0: 0, newRecord: false,              // この挑戦を始めたときの自己ベスト／自己ベストを超えたか
   cleared: 0, reached: -1, allClear: false,   // この挑戦で入れた段階の数／最後に入れた段階／全部入れたか
   rec: { seenMax: -1, best: 0 }, useStorage: false,   // いままでの記録。useStorage のときだけ localStorage に保存（検証ページは保存しない）
   events: [],
@@ -141,7 +191,7 @@ const Game = {
     this.dropperX = CFG.dropStartX; this.holding = false; this.grabX = CFG.dropStartX;
     this.keys.left = this.keys.right = false;
     this.drop = null; this.result = null; this.resultT = 0; this.overT = 0; this.tries = 0; this.wins = 0;
-    this.cleared = 0; this.reached = -1; this.allClear = false;
+    this.cleared = 0; this.reached = -1; this.allClear = false; this.newRecord = false; this.runBest0 = this.rec.best;
     this.events = [];
   },
 
@@ -149,6 +199,7 @@ const Game = {
   wind(t) { return windAt(t === undefined ? this.t : t, this.lv()); },
   faceX(t) { return faceXAt(t === undefined ? this.t : t, this.lv()); },
   stageTime(t) { return (t === undefined ? this.t : t) - this.stageT0; },   // この段階が始まってからの秒数
+  cert(date) { return buildCert(this.reached, this.allClear, this.rec.best, this.newRecord, date || new Date()); },
   // 「オーライ」の吹き出し：狙っている間だけ（滴を離したあとは出さない）
   orai(t) { return this.mode === 'aim' ? oraiAt(this.stageTime(t)) : 0; },
   // 落ちた割合 0〜1
@@ -166,13 +217,15 @@ const Game = {
   canRetry() { return this.mode === 'over' && this.overT >= CFG.retryWait; },
 
   // その段階に着いた（記録に残す。着いたことのない段階は「？？？」のまま）
+  // 記録を保存する（?stage で途中から始めたテストプレイは、記録を汚さないよう保存しない）
+  persist() { if (this.useStorage && CFG.startStage === 0) Rec.save(this.rec); },
   arrive() {
-    if (this.stage > this.rec.seenMax) { this.rec.seenMax = this.stage; if (this.useStorage) Rec.save(this.rec); }
+    if (this.stage > this.rec.seenMax) { this.rec.seenMax = this.stage; this.persist(); }
   },
 
   begin() {
     if (this.mode !== 'title') return;
-    this.mode = 'aim'; this.holding = false; this.stageT0 = this.t; this.arrive();
+    this.mode = 'aim'; this.holding = false; this.stageT0 = this.t; this.arrive(); this.runBest0 = this.rec.best;
     this.events.push({ type: 'begin', stage: this.stage });
   },
 
@@ -182,7 +235,7 @@ const Game = {
     this.mode = 'aim'; this.holding = false; this.stageT0 = this.t;
     this.stage = clamp(CFG.startStage | 0, 0, LAST); this.arrive();
     this.drop = null; this.result = null; this.resultT = 0; this.overT = 0;
-    this.cleared = 0; this.reached = -1; this.allClear = false;
+    this.cleared = 0; this.reached = -1; this.allClear = false; this.newRecord = false; this.runBest0 = this.rec.best;
     this.events.push({ type: 'retry', stage: this.stage });
     return true;
   },
@@ -196,7 +249,7 @@ const Game = {
       this.drop = null; this.result = null; this.resultT = 0; this.stage++; this.mode = 'aim'; this.stageT0 = this.t; this.arrive();
       this.events.push({ type: 'next', stage: this.stage });
     } else {
-      this.mode = 'over'; this.overT = 0; this.allClear = ok;
+      this.mode = 'over'; this.overT = 0; this.allClear = ok; this.newRecord = this.cleared > this.runBest0;
       this.events.push({ type: 'over', allClear: ok, reached: this.reached });
     }
     return true;
@@ -283,7 +336,7 @@ const Game = {
         d.judged = true; d.x = hx; d.y = CFG.faceY;
         this.result = { kind: ok ? 'success' : 'fail', part, rel, x: hx, faceX: fx, t: tc, fall: tc - d.t0, stage: this.stage };
         this.tries++;
-        if (ok) { this.wins++; this.cleared = this.stage + 1; this.reached = this.stage; if (this.cleared > this.rec.best) { this.rec.best = this.cleared; if (this.useStorage) Rec.save(this.rec); } }
+        if (ok) { this.wins++; this.cleared = this.stage + 1; this.reached = this.stage; if (this.cleared > this.rec.best) { this.rec.best = this.cleared; this.persist(); } }
         this.mode = 'result'; this.resultT = 0;
         if (part !== 'ground') d.done = true;
         this.events.push({ type: 'result', kind: this.result.kind, part, stage: this.stage });

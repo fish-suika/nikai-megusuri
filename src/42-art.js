@@ -16,18 +16,8 @@ function drawPerson(tv) {
   // ---- 反応で体が動く ----
   let ox = 0, oy = 0, ang = 0, lift = [0, 0];
   if (R) {
-    if (R.tier === 0) {                       // 二階・三階：目をぎゅっと閉じて、ぶるっと震える程度
-      oy = -0.9 * Math.abs(Math.sin(rt * 14)) * Math.exp(-rt * 2.5); ox = Math.sin(rt * 55) * 0.5 * Math.exp(-rt * 3);
-    } else if (R.tier === 1) {                // 中くらい：のけぞって、足踏み
-      const a = Math.min(1, rt / 0.2), back = 1 - ease(clamp((rt - 1.0) / 0.35, 0, 1));
-      ang = -(0.22 + 0.32 * R.amp) * ease(a) * back;
-      lift = [Math.max(0, Math.sin(rt * 17)) * 3.5 * R.amp, Math.max(0, -Math.sin(rt * 17)) * 3.5 * R.amp];
-      oy = -Math.abs(Math.sin(rt * 17)) * 1.2 * R.amp;
-    } else {                                   // 高い段階：飛び上がる・回る（月がいちばん大きい）
-      oy = -R.hop * Math.abs(Math.sin(rt * Math.PI * 1.7)) * Math.exp(-rt * 0.75);
-      ang = R.spin * Math.PI * 2 * ease(clamp(rt / (0.65 + 0.25 * R.spin), 0, 1));
-      ox = Math.sin(rt * 30) * 0.6 * Math.exp(-rt * 2);
-    }
+    const sp0 = successPose(R, rt);
+    ox = sp0.ox; oy = sp0.oy; ang = sp0.ang; lift = sp0.lift;
   } else if (inResult) {
     if (part === 'forehead') oy = 1.6 * Math.sin(clamp(rt / 0.25, 0, 1) * Math.PI);
     else if (part === 'nose') oy = -2.2 * Math.sin(clamp(rt / 0.3, 0, 1) * Math.PI) * (rt > 0.12 ? 1 : 0.4);
@@ -52,7 +42,7 @@ function drawPerson(tv) {
   cx.translate(fx + ox, oy);
   cx.save();
   if (ang) {
-    const pv = R && R.tier >= 2 ? [-6, 146] : [-30, 158];      // 回るのは体の真ん中、のけぞるのは足もとを軸に
+    const pv = R ? (R.tier >= 2 ? [-6, 146] : [-40, 158]) : [-30, 158];      // 回るのは体の真ん中、のけぞるのは足もとを軸に
     cx.translate(pv[0], pv[1]); cx.rotate(ang); cx.translate(-pv[0], -pv[1]);
   }
   cx.lineJoin = 'round'; cx.lineCap = 'round';

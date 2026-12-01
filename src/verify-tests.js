@@ -378,7 +378,7 @@
     shoot(aimFor(mid(P[0]))); advance(CFG.reactFail + 0.7); Game.onDown();
     check('外れて二階から再挑戦しても、着いた記録は下がらない（seenMax = 1 のまま。まだ着いていない段階は？？？）', Game.stage === 0 && Game.rec.seenMax === 1 && !stageLabel(2, Game.rec.seenMax).seen && stageLabel(1, Game.rec.seenMax).seen);
     fresh(6);
-    check('途中の段階から始めたときも、その段階に着いたことになる（7 段階目から始めて seenMax = 6）', Game.rec.seenMax === 6 && Rec.load(fake).seenMax === 6);
+    check('途中の段階から始めたとき（?stage=7 のテストプレイ）は、その場では着いたことになるが、記録（localStorage）は汚さない', Game.rec.seenMax === 6 && Rec.load(fake).seenMax === 1);
     Rec.store = () => boom; Game.rec = { seenMax: -1, best: 0 };
     check('保存先が例外を投げても、ゲームは普通に進む（着いた記録はその場かぎり）', (() => { try { fresh(2); shoot(aimFor(0)); advance(reactSecs('success', 2) + 0.05); return Game.stage === 3 && Game.rec.seenMax === 3; } catch (_) { return false; } })());
     Rec.store = realStore; Game.useStorage = false; Game.rec = { seenMax: -1, best: 0 };
@@ -446,6 +446,100 @@
     check('吹き出しは狙っている間だけ。滴を離したあと（落下中・結果）は出ない。次の段階の狙う画面では、始まって 1 秒後に出る', inAim && anyFall === 0 && fallMode === 'fall' && inRes === 0 && Game.mode !== 'fall' && (() => { Game.reset(); const t = Game.orai(); return t === 0; })());
     fresh(5); advance(CFG.oraiFirst + 0.5);
     check('高い段階（電波塔）の狙う画面でも出る（小窓の中の人に付く）', Game.orai() > 0.9);
+  }
+
+  // ===== Phase 4：認定証・自己ベスト・共有 =====
+  {
+    const D = new Date(2026, 11, 1);
+    // 称号は段階ごとに決まる
+    const rk = CFG.ranks;
+    check('称号は 10 段階ぶん（二階〜月）で、重ならない。8 文字以内で、一言がある', rk.length === N && new Set(rk.map(r => r.title)).size === N && rk.every(r => r.title.length <= 8 && r.line.length > 0 && r.line.length <= 18) && rk[0].title === '目薬見習い' && rk[9].title === '月の目薬大明神', rk.map(r => r.title).join(' '));
+    const bad = [];
+    for (let k = 0; k < N; k++) {
+      const c = buildCert(k, k === 9, k + 1, false, D);
+      if (c.title !== rk[k].title || c.line !== rk[k].line || c.height !== L[k].height || c.place !== L[k].name || c.headline !== L[k].name + 'から目薬を差した') bad.push(k + 1 + '段階 中身');
+      if (c.kind !== (k === 9 ? 'full' : 'mid')) bad.push(k + 1 + '段階 種類 ' + c.kind);
+    }
+    check('認定証の中身：「◯◯から目薬を差した」・高さ・称号・一言が段階ごとに決まる。月だけが全クリア（full＝金）、それ以外は mid', bad.length === 0, bad.slice(0, 3).join(' / '));
+    const z = buildCert(-1, false, 0, false, D);
+    check('二階で外したとき（0 段階成功）の証書：ことわざどおりの一言「二階から目薬は、やっぱり難しい」・高さ 0m・称号「目薬のたまご」', z.kind === 'zero' && z.headline === '二階から目薬は、やっぱり難しい' && z.height === '0m' && z.title === '目薬のたまご' && z.line.length > 0 && z.best === '' && z.newRecord === false);
+    const f = buildCert(9, true, 10, true, D);
+    check('全クリア（月）の証書：38万km・金色（kind = full）・新記録・自己ベスト 38万km', f.kind === 'full' && f.height === '38万km' && f.place === '月' && f.best === '38万km' && f.newRecord === true);
+    check('日付は「2026年12月1日」の形。自己ベストがないときは空で、新記録の表示も出ない', f.date === '2026年12月1日' && dateText(new Date(2027, 0, 9)) === '2027年1月9日' && buildCert(2, false, 0, true, D).best === '' && buildCert(2, false, 0, true, D).newRecord === false);
+    check('自己ベストは入れた段階数 → その高さの表示（3 段階 = 15m、10 段階 = 38万km）', buildCert(2, false, 3, false, D).best === '15m' && buildCert(9, true, 10, false, D).best === '38万km');
+
+    // 自己ベストの保存と新記録の判定
+    const mem = () => { const m = {}; return { m, getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; };
+    const boom = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('quota'); } };
+    const realStore = Rec.store, fake = mem();
+    Rec.store = () => fake;
+    CFG.startStage = 0; Game.rec = { seenMax: -1, best: 0 }; Game.useStorage = true;
+    const clearTo = (n, failOff) => {   // 0 始まりで n 個入れて、次で外す（n=10 なら全クリア）
+      Game.dropperX = 0; for (let q = 0; q < n; q++) { shoot(aimFor(0)); advance(reactSecs('success', Game.stage) + 0.05); }
+      if (n < 10) { shoot(aimFor(failOff === undefined ? mid(P[0]) : failOff)); advance(CFG.reactFail + 0.05); }
+    };
+    fresh(0); clearTo(2);
+    const c1 = Game.cert(new Date(2026, 11, 1));
+    check('2 つ入れて外す：到達は 2 段階目（三階）。初めてなので新記録で、自己ベスト 9m が認定証に出る。保存される', Game.mode === 'over' && Game.reached === 1 && c1.title === '目薬一年生' && c1.height === '9m' && c1.best === '9m' && c1.newRecord === true && Rec.load(fake).best === 2);
+    advance(0.6); Game.onDown(); clearTo(1);
+    const c2 = Game.cert(new Date(2026, 11, 1));
+    check('そのあと 1 つだけ入れて外す：自己ベスト（9m）は下がらず、新記録でもない', c2.height === '6m' && c2.best === '9m' && c2.newRecord === false && Rec.load(fake).best === 2);
+    advance(0.6); Game.onDown(); clearTo(2);
+    check('同じ高さ（2 つ）では新記録にならない', Game.cert().newRecord === false && Game.cert().best === '9m');
+    advance(0.6); Game.onDown(); clearTo(4);
+    const c3 = Game.cert(new Date(2026, 11, 1));
+    check('もっと高く（4 つ：30m）入れると新記録。自己ベストが更新されて保存される。再読み込みしても残る', c3.newRecord === true && c3.best === '30m' && Rec.load(fake).best === 4 && (() => { Game.rec = Rec.load(fake); return Game.rec.best === 4; })());
+    advance(0.6); Game.onDown(); clearTo(0);
+    check('二階で外す（0 段階）と証書は zero。自己ベスト 30m は残り、新記録ではない', Game.cert().kind === 'zero' && Game.cert().best === '30m' && Game.cert().newRecord === false && Game.cert().height === '0m');
+    advance(0.6); Game.onDown(); clearTo(10);
+    const cf = Game.cert(new Date(2026, 11, 1));
+    check('月まで全部入れると全クリア：金の証書、新記録、自己ベスト 38万km', Game.allClear && cf.kind === 'full' && cf.newRecord && cf.best === '38万km' && Rec.load(fake).best === 10);
+    // 保存先が使えないときも落ちない（自己ベストはその場かぎり）
+    Rec.store = () => boom; Game.rec = { seenMax: -1, best: 0 };
+    check('localStorage が使えない（読み書きで例外）ときも、認定証・自己ベスト・新記録の判定で落ちない（その場かぎり）', (() => { try { fresh(0); clearTo(3); const c = Game.cert(); return c.best === '15m' && c.newRecord === true && Game.mode === 'over'; } catch (_) { return false; } })());
+    const fake2 = mem(); Rec.store = () => fake2; Game.rec = { seenMax: -1, best: 0 };
+    check('?stage= で途中から始めたテストプレイは、自己ベストを保存しない（記録を汚さない）', (() => { fresh(7); clearTo(1); return Object.keys(fake2.m).length === 0 && Game.useStorage && Game.rec.best === 8; })());
+    Rec.store = realStore; Game.useStorage = false; Game.rec = { seenMax: -1, best: 0 }; CFG.startStage = 0;
+  }
+  {
+    // 共有：文章・URL・X の投稿画面
+    const D = new Date(2026, 11, 1);
+    const c = buildCert(6, false, 7, true, D), cz = buildCert(-1, false, 0, false, D), cf = buildCert(9, true, 10, true, D);
+    check('共有の文章：「◯◯から目薬を差しました」＋ハッシュタグ #二階から目薬（二階・途中・月）', shareText(buildCert(0, false, 1, true, D)) === '6mから目薬を差しました\n#二階から目薬' && shareText(c) === '1,000mから目薬を差しました\n#二階から目薬' && shareText(cf) === '38万kmから目薬を差しました\n#二階から目薬');
+    check('二階で外したときの共有文：「二階から目薬は、やっぱり難しい…」＋ハッシュタグ', shareText(cz) === '二階から目薬は、やっぱり難しい…\n#二階から目薬');
+    check('共有する URL は https://fish-suika.github.io/nikai-megusuri/ 。画像つき共有の本文は、文章のあとに URL', CFG.shareUrl === 'https://fish-suika.github.io/nikai-megusuri/' && shareBody(c) === shareText(c) + '\n' + CFG.shareUrl && shareBody(c).endsWith(CFG.shareUrl));
+    const u = tweetUrl(c), q = u.split('?')[1].split('&');
+    check('X の投稿画面（PC）の URL：https://twitter.com/intent/tweet?text=…&url=… 。文章と URL を正しくエンコードし、戻すと元どおり', u.startsWith('https://twitter.com/intent/tweet?text=') && q.length === 2 && decodeURIComponent(q[0].slice(5)) === shareText(c) && decodeURIComponent(q[1].slice(4)) === CFG.shareUrl && !/[ 　\n#]/.test(u), u.slice(0, 90));
+    check('文章は X の 280 字（URL は 23 字として数える）に収まる', L.every((l, k) => { const t = shareText(buildCert(k, k === 9, k + 1, false, D)); return t.length + 24 <= 280; }) && shareText(cz).length + 24 <= 280);
+    // 共有ボタン（認定証の中）の操作は、ゲームの入力にしない
+    const btn = { closest: sel => (sel === '#cert' ? { id: 'cert' } : null) }, plain = { closest: () => null };
+    check('認定証の中（共有ボタン）への操作はゲームの入力にしない（isCertTarget）。外・空は対象外', isCertTarget(btn) === true && isCertTarget(plain) === false && isCertTarget(null) === false && isCertTarget({}) === false);
+    fresh(0); shoot(aimFor(mid(P[0]))); advance(CFG.reactFail + 0.6);
+    const st0 = [Game.mode, Game.stage, Game.tries];
+    // 共有ボタンを押す＝ゲームには何も送らない。ここで Game.onDown を呼ばなければ、再挑戦にならない
+    check('共有ボタンのタップのあいだ、結果の画面は再挑戦に進まない（画面でボタンを押す動作は Game に入力を送らない）。外のタップだけが再挑戦', st0[0] === 'over' && (isCertTarget(btn) ? true : Game.onDown()) && Game.mode === 'over' && Game.stage === st0[1] && Game.tries === st0[2] && Game.onDown() === 'retry' && Game.mode === 'aim');
+  }
+  {
+    // Phase 3 の気になった点：回っている間、頭・体・足が地面にめり込まない／画面の上にはみ出さない
+    const bad = [], minTop = [];
+    const pts = [[-24, 130], [24, 130], [24, 151], [-24, 151], [-41, 137], [-21, 151], [-40, 158], [-22, 158], [-37, 129], [-24, 129]];
+    for (let k = 0; k < N; k++) {
+      const Rx = reactionFor(k); if (Rx.tier < 1) continue;
+      const pv = Rx.tier >= 2 ? [-6, 146] : [-40, 158];
+      let worst = -1e9, top = 1e9;
+      for (let rt = 0; rt <= Rx.secs + 1e-9; rt += 0.01) {
+        const p = successPose(Rx, rt);
+        for (const [x, y] of pts) {
+          const dx = x - pv[0], dy = y - pv[1], yy = pv[1] + dx * Math.sin(p.ang) + dy * Math.cos(p.ang) + p.oy;
+          worst = Math.max(worst, yy); top = Math.min(top, yy);
+        }
+      }
+      if (worst > CFG.groundY + 0.5) bad.push((k + 1) + '段階 地面の下 ' + fmt(worst));
+      if (top < 75) bad.push((k + 1) + '段階 上にはみ出す ' + fmt(top));
+      minTop.push(fmt(worst));
+    }
+    check('成功の反応（のけぞる・飛ぶ・回る）の最中、頭・体・足は地面より下に出ず、画面の上にもはみ出さない（全段階・反応の最後まで）', bad.length === 0, bad.slice(0, 3).join(' / ') || '最も低い所 ' + minTop.join(' '));
+    check('回っている間は体を持ち上げる（回る段階では spinLift 以上持ち上がる）。回らない段階は持ち上げない', [5, 6, 7, 8, 9].every(k => { const Rx = reactionFor(k); let mx = 0; for (let rt = 0; rt < Rx.secs; rt += 0.01) mx = Math.max(mx, -successPose(Rx, rt).oy); return mx >= CFG.spinLift - 1e-9; }) && [0, 1, 2, 3, 4].every(k => { const Rx = reactionFor(k); let mx = 0; for (let rt = 0; rt < Rx.secs; rt += 0.01) mx = Math.max(mx, -successPose(Rx, rt).oy); return mx < CFG.spinLift; }));
   }
 
   // ===== 固定刻みで同じ動き（コマ数に関係しない）=====
